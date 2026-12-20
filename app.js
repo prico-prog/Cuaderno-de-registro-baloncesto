@@ -1,0 +1,339 @@
+import * as F from './firebase.js';
+import { firebaseConfig, ADMINS, USE_EMULATORS } from './firebase-config.js';
+{
+const SPORT = 'baloncesto';
+const C = window.CUADERNOS[SPORT];
+const KEY = 'cuaderno.v1.' + SPORT;
+const PARTS = ['Calentamiento', 'Parte principal', 'Juego', 'Vuelta a la calma'];
+const RATES = [['objetivo', 'Objetivo conseguido'], ['implicacion', 'Implicación del grupo'], ['intensidad', 'Intensidad']];
+const ADM = ADMINS.map(e => e.trim().toLowerCase());
+
+// ---------- Firebase ----------
+const fbApp = F.initializeApp(firebaseConfig);
+const auth = F.getAuth(fbApp);
+let db;
+try { db = F.initializeFirestore(fbApp, { localCache: F.persistentLocalCache({ tabManager: F.persistentMultipleTabManager() }) }); }
+catch (e) { db = F.initializeFirestore(fbApp, {}); }
+if (USE_EMULATORS) { F.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
+
+const blank = () => ({ equipo: [], sesiones: [], partidos: [], lesiones: [], leidos: {}, mesos: C.mesos.map(() => ({ fechas: '', notas: '', hechos: {} })) });
+let S = blank(), ME = null, isAdmin = false, perfil = {}, viewing = null, mine = null, avisos = [], authView = 'login';
+let saveT = null;
+const flush = () => {
+  clearTimeout(saveT); saveT = null;
+  if (viewing || !ME) return Promise.resolve();
+  return F.setDoc(F.doc(db, 'cuadernos', ME.uid), { email: ME.email, nombre: perfil.nombre || '', sport: SPORT, datos: S, actualizado: F.serverTimestamp() }, { merge: true })
+    .catch(e => { console.error(e); toast('No se pudo guardar: revisa la conexión'); });
+};
+const save = () => { if (viewing || !ME) return; clearTimeout(saveT); saveT = setTimeout(flush, 1200); };
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveT) flush(); });
+
+const app = document.getElementById('app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const fdate = s => s ? s.split('-').reverse().join('/') : 'sin fecha';
+const toast = m => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1800); };
+const allEj = C.mesos.flatMap((m, i) => m.ej.map(e => ({ code: e[0], name: e[1], m: i })));
+
+// campos genéricos: data-f="campo" escribe en el objeto actual (cur)
+let cur = null;
+const inp = (f, lab, type = 'text', extra = '') => `<div><label for="f-${f}">${lab}</label><input id="f-${f}" data-f="${f}" type="${type}" value="${esc(cur[f])}" ${extra}></div>`;
+const area = (f, lab) => `<div><label for="f-${f}">${lab}</label><textarea id="f-${f}" data-f="${f}">${esc(cur[f])}</textarea></div>`;
+const seg = (f, n, start = 1, labels) => `<div class="seg" role="group">${Array.from({ length: n }, (_, i) => { const v = i + start; return `<button type="button" data-seg="${f}" data-v="${v}" class="${cur[f] == v ? 'on' : ''}" aria-pressed="${cur[f] == v}" ${labels ? `title="${labels[i]}"` : ''}>${v}</button>`; }).join('')}</div>`;
+
+app.addEventListener('input', e => {
+  const el = e.target, f = el.dataset.f;
+  if (f && cur) { cur[f] = el.type === 'checkbox' ? el.checked : el.value; save(); }
+  if (el.dataset.mf) { const [i, k] = el.dataset.mf.split('.'); S.mesos[i][k] = el.value; save(); }
+  if (el.dataset.hecho) { const [i, c] = el.dataset.hecho.split('|'); S.mesos[i].hechos[c] = el.checked; save(); }
+  if (el.dataset.pf) { const [pid, k] = el.dataset.pf.split('.'); (cur.jug[pid] = cur.jug[pid] || {})[k] = el.value; save(); }
+  if (el.dataset.per) { const [pid, p] = el.dataset.per.split('.'); const j = (cur.jug[pid] = cur.jug[pid] || {}); j.per = j.per || {}; j.per[p] = el.checked; save(); }
+  if (el.dataset.sc) { const [side, p] = el.dataset.sc.split('.'); cur[side][p] = el.value; save(); updTotals(); }
+  if (el.dataset.eq) { const [id, k] = el.dataset.eq.split('.'); const p = S.equipo.find(x => x.id === id); if (p) { p[k] = el.value; save(); } }
+});
+app.addEventListener('click', e => {
+  const b = e.target.closest('button,[data-go]');
+  if (!b) return;
+  if (b.dataset.seg && cur) {
+    const f = b.dataset.seg, v = +b.dataset.v; cur[f] = cur[f] === v ? null : v; save();
+    b.parentNode.querySelectorAll('button').forEach(x => { const on = cur[f] == x.dataset.v; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); });
+    if (b.dataset.after) render();
+  }
+  const act = b.dataset.act;
+  if (act && ACTS[act]) ACTS[act](b);
+});
+
+const ACTS = {
+  newSes() { const n = S.sesiones.reduce((a, s) => Math.max(a, +s.n || 0), 0) + 1; const s = { id: uid(), n, fecha: today(), meso: guessMeso(), partes: PARTS.map(() => ({ ej: '', min: '', org: '' })) }; S.sesiones.push(s); save(); location.hash = 'sesion-' + s.id; },
+  newPar() { const p = { id: uid(), n: S.partidos.length + 1, fecha: today(), lv: 'L', nos: {}, riv: {}, jug: {} }; S.partidos.push(p); save(); location.hash = 'partido-' + p.id; },
+  newLes() { S.lesiones.unshift({ id: uid(), fecha: today() }); save(); render(); },
+  newJug() { S.equipo.push({ id: uid(), dorsal: '', nombre: '', obs: '' }); save(); render(); setTimeout(() => { const l = app.querySelectorAll('[data-eq$=".nombre"]'); l[l.length - 1]?.focus(); }, 0); },
+  del(b) { const [list, id] = b.dataset.id.split(':'); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.sure = ''; b.textContent = b.dataset.lab || 'Borrar'; }, 3000); return; } S[list] = S[list].filter(x => x.id !== id); save(); toast('Borrado'); if (list === 'sesiones') location.hash = 'sesiones'; else if (list === 'partidos') location.hash = 'partidos'; else render(); },
+  exp() { const blob = new Blob([JSON.stringify({ app: 'cuaderno', sport: SPORT, v: 1, fecha: new Date().toISOString(), datos: S }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `cuaderno-${SPORT}-${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); toast('Copia descargada'); },
+  copy() { navigator.clipboard.writeText(JSON.stringify({ app: 'cuaderno', sport: SPORT, v: 1, datos: S })).then(() => toast('Copiado'), () => toast('No se pudo copiar')); },
+  imp() { document.getElementById('impfile').click(); }
+};
+app.addEventListener('change', e => {
+  if (e.target.id !== 'impfile' || !e.target.files[0]) return;
+  e.target.files[0].text().then(t => { const j = JSON.parse(t); if (j.app !== 'cuaderno' || !j.datos) throw 0; S = Object.assign(blank(), j.datos); save(); toast('Copia restaurada'); render(); }).catch(() => toast('Ese archivo no es una copia válida'));
+});
+
+function guessMeso() { const m = new Date().getMonth(); return [3, 3, 4, 5, 5, 0, 0, 0, 0, 1, 1, 1][m] + 1; }
+
+// ---------- vistas ----------
+const V = {};
+V.plan = () => {
+  const tot = C.mesos.reduce((a, m) => a + m.sem, 0);
+  return `<h2>Planificación de la temporada</h2>
+  <p>Curso de septiembre a junio, 2 sesiones por semana. Unas ${tot} semanas de entrenamiento (cifra orientativa).</p>
+  <div class="bars">${C.mesos.map((m, i) => `<div class="bar"><b>M${i + 1}</b><span style="width:${Math.max(35, m.sem / 7 * 100)}%">${esc(m.t)} · ${m.sem} sem</span></div>`).join('')}</div>
+  <p class="mute">${esc(C.progresion)}</p>
+  ${C.mesos.map((m, i) => {
+    const h = S.mesos[i].hechos, done = m.ej.filter(e => h[e[0]]).length;
+    return `<details class="card meso" id="m${i + 1}"><summary><span class="num ${done === m.ej.length ? 'done' : ''}">M${i + 1}</span><span class="grow"><b>${esc(m.t)}</b><br><span class="mute">${esc(m.meses)} · ${m.sem} semanas · ${m.ses} sesiones · ${done}/${m.ej.length} ejercicios trabajados</span></span></summary>
+    <h3>Objetivos</h3><ul>${m.obj.map(o => `<li>${esc(o)}</li>`).join('')}</ul>
+    <h3>Contenidos</h3>${m.con.map(c => `<p><span class="tag">${esc(c[0])}</span>${esc(c[1])}</p>`).join('')}
+    <h3>Ejercicios propuestos</h3><p class="mute">Número = libro de E. Burgos, simplificado · J-xx = juego propio. Marca los que ya has trabajado.</p>
+    ${m.ej.map(e => `<div class="ej row"><input type="checkbox" style="width:24px;height:24px" id="h${i}${e[0]}" data-hecho="${i}|${esc(e[0])}" ${h[e[0]] ? 'checked' : ''} aria-label="Trabajado"><div class="grow"><b>${esc(e[0])}</b> · <strong>${esc(e[1])}</strong><br>${esc(e[2])}<br><span class="mute">Variante: ${esc(e[3])}</span></div></div>`).join('')}
+    <h3>Microciclo tipo</h3><p><span class="tag">A</span>${esc(m.micro[0])}</p><p><span class="tag">B</span>${esc(m.micro[1])}</p>
+    <h3>¿Lo hemos conseguido?</h3><p>${esc(m.check)}</p>
+    <label for="mf${i}">Fechas reales</label><input id="mf${i}" data-mf="${i}.fechas" value="${esc(S.mesos[i].fechas)}" placeholder="p. ej. 10/11 – 20/12">
+    <label for="mn${i}">Notas y ajustes del mesociclo</label><textarea id="mn${i}" data-mf="${i}.notas">${esc(S.mesos[i].notas)}</textarea>
+    </details>`;
+  }).join('')}`;
+};
+
+V.sesiones = () => {
+  const l = [...S.sesiones].sort((a, b) => b.n - a.n);
+  return `<div class="row"><h2 class="grow">Sesiones</h2><button class="pri" data-act="newSes">+ Nueva sesión</button></div>
+  ${l.length ? `<div class="card list" style="padding:0">${l.map(s => `<a href="#sesion-${s.id}"><span class="num ${s.objetivo_ok || s.objetivo ? 'done' : ''}">${esc(s.n)}</span><span class="grow"><b>${esc(s.obj || 'Sin objetivo')}</b><br><span class="mute">${fdate(s.fecha)} · M${esc(s.meso)}${s.asist ? ' · ' + esc(s.asist) + ' asistentes' : ''}</span></span></a>`).join('')}</div>` : `<div class="empty">Aún no hay sesiones. Toca «Nueva sesión» para registrar la primera.</div>`}`;
+};
+
+V.sesion = id => {
+  const s = S.sesiones.find(x => x.id === id); if (!s) return V.sesiones();
+  cur = s; const m = C.mesos[(s.meso || 1) - 1];
+  const opts = allEj.map(e => `<option value="${esc(e.code + ' · ' + e.name)}">`).join('');
+  return `<p><a href="#sesiones">← Sesiones</a></p><h2>Sesión ${esc(s.n)}</h2>
+  <div class="card"><div class="g3">${inp('fecha', 'Fecha', 'date')}${inp('semana', 'Semana', 'number', 'inputmode="numeric"')}${inp('duracion', 'Duración (min)', 'number', 'inputmode="numeric"')}${inp('asist', 'Asistentes', 'number', 'inputmode="numeric"')}</div>
+  <label>Mesociclo</label>${seg('meso', 6, 1)}
+  ${m ? `<p class="mute" style="margin-top:6px">M${s.meso}: ${esc(m.t)}</p>` : ''}
+  ${inp('material', 'Material')}${area('obj', 'Objetivo de la sesión')}</div>
+  <div class="card"><h3 style="margin-top:0">Desarrollo</h3><datalist id="ejl">${opts}</datalist>
+  ${PARTS.map((p, i) => { const pt = s.partes[i] || (s.partes[i] = {}); return `<div class="part"><b>${p}</b>
+    <div class="row"><div class="grow"><label for="p${i}e">Ejercicio (nº o código / nombre)</label><input id="p${i}e" list="ejl" data-part="${i}.ej" value="${esc(pt.ej)}"></div><div style="width:80px"><label for="p${i}m">Min</label><input id="p${i}m" type="number" inputmode="numeric" data-part="${i}.min" value="${esc(pt.min)}"></div></div>
+    <label for="p${i}o">Organización y consignas</label><textarea id="p${i}o" data-part="${i}.org">${esc(pt.org)}</textarea></div>`; }).join('')}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Valoración</h3><div class="g2">${area('bien', 'Qué funcionó')}${area('cambiar', 'Qué cambiar')}</div>
+  ${RATES.map(r => `<label>${r[1]}</label>${seg(r[0], 5, 1)}`).join('')}
+  ${area('incid', 'Incidencias (lesiones, ausencias, comportamiento)')}${area('notas', 'Notas y correcciones individuales')}</div>
+  <button class="del" data-act="del" data-id="sesiones:${s.id}" data-lab="Borrar sesión">Borrar sesión</button>`;
+};
+app.addEventListener('input', e => { const p = e.target.dataset.part; if (p && cur && cur.partes) { const [i, k] = p.split('.'); cur.partes[i][k] = e.target.value; save(); } });
+
+V.partidos = () => `<div class="row"><h2 class="grow">Partidos amistosos</h2><button class="pri" data-act="newPar">+ Nuevo partido</button></div>
+  ${S.partidos.length ? `<div class="card list" style="padding:0">${S.partidos.map(p => { const t = tot(p); return `<a href="#partido-${p.id}"><span class="num">${esc(p.n)}</span><span class="grow"><b>${esc(p.rival || 'Rival sin nombre')}</b><br><span class="mute">${fdate(p.fecha)} · ${p.lv === 'V' ? 'Visitante' : 'Local'}</span></span><span class="big" style="font-size:24px">${t[0]}–${t[1]}</span></a>`; }).join('')}</div>` : `<div class="empty">Sin partidos todavía.</div>`}
+  <div class="note">${esc(C.partido.nota)}</div>`;
+const tot = p => [p.nos, p.riv].map(o => Object.values(o || {}).reduce((a, v) => a + (+v || 0), 0));
+function updTotals() { const t = tot(cur); const a = document.getElementById('tn'), b = document.getElementById('tr'); if (a) { a.textContent = t[0]; b.textContent = t[1]; } }
+
+V.partido = id => {
+  const p = S.partidos.find(x => x.id === id); if (!p) return V.partidos();
+  cur = p; const P = C.partido.periodos, t = tot(p);
+  return `<p><a href="#partidos">← Partidos</a></p><h2>Amistoso ${esc(p.n)}</h2>
+  <div class="card">${inp('rival', 'Rival')}<div class="g3">${inp('fecha', 'Fecha', 'date')}${inp('hora', 'Hora', 'time')}${inp('lugar', 'Lugar')}${inp('arbitro', 'Árbitro')}</div>
+  <label>Local / visitante</label><div class="seg"><button type="button" data-lv="L" class="${p.lv !== 'V' ? 'on' : ''}">Local</button><button type="button" data-lv="V" class="${p.lv === 'V' ? 'on' : ''}">Visitante</button></div></div>
+  <div class="card"><h3 style="margin-top:0">Marcador por periodos</h3>
+  <div class="score"><span></span>${Array.from({ length: P }, (_, i) => `<b style="text-align:center">P${i + 1}</b>`).join('')}<b style="text-align:center">Total</b>
+  ${[['nos', 'Nosotros', 'tn'], ['riv', 'Rival', 'tr']].map(r => `<span>${r[1]}</span>${Array.from({ length: P }, (_, i) => `<input type="number" inputmode="numeric" aria-label="${r[1]} P${i + 1}" data-sc="${r[0]}.${i}" value="${esc(p[r[0]][i])}">`).join('')}<b class="big" style="font-size:24px;text-align:center" id="${r[2]}">${t[r[0] === 'nos' ? 0 : 1]}</b>`).join('')}</div>
+  <p class="mute" style="margin-top:6px">Usa tantos periodos como se acuerde con el otro equipo.</p></div>
+  <div class="card"><h3 style="margin-top:0">Jugadores</h3>
+  ${S.equipo.length ? S.equipo.map(j => { const d = p.jug[j.id] || {}; return `<div class="pl"><b>${esc(j.dorsal ? j.dorsal + ' · ' : '')}${esc(j.nombre || 'Sin nombre')}</b>
+    <label>Periodos jugados</label><div class="chk">${Array.from({ length: P }, (_, i) => `<label><input type="checkbox" data-per="${j.id}.${i}" ${d.per && d.per[i] ? 'checked' : ''}>${i + 1}</label>`).join('')}</div>
+    <div class="g3">${C.partido.cols.map(c => `<div><label for="pc${j.id}${c}">${c}</label><input id="pc${j.id}${c}" data-pf="${j.id}.${c}" value="${esc(d[c])}"></div>`).join('')}</div>
+    <label for="po${j.id}">Observaciones</label><input id="po${j.id}" data-pf="${j.id}.obs" value="${esc(d.obs)}"></div>`; }).join('') : `<p class="mute">Añade a tus jugadores en Más → Equipo para registrar periodos y puntos.</p>`}</div>
+  <div class="card">${area('objetivo', 'Objetivo para el partido')}<div class="g2">${area('bien', 'Lo que salió bien')}${area('mejorar', 'A mejorar')}</div>${area('entrenar', 'Para entrenar la próxima semana')}${area('notas', 'Notas del partido')}</div>
+  <button class="del" data-act="del" data-id="partidos:${p.id}" data-lab="Borrar partido">Borrar partido</button>`;
+};
+app.addEventListener('click', e => { const b = e.target.closest('[data-lv]'); if (b && cur) { cur.lv = b.dataset.lv; save(); render(); } });
+
+
+V.mas = () => `<h2>Más</h2>
+  <div class="card"><b>${esc(perfil.nombre || ME.email)}</b><br><span class="mute">${esc(ME.email)}${isAdmin ? ' · administrador' : ''}</span>
+  <p style="margin-top:10px"><button data-act="logout" data-keep>Cerrar sesión</button></p></div>
+  <div class="card list" style="padding:0">
+  ${isAdmin ? `<a href="#admin"><span class="num done">★</span><span class="grow"><b>Panel de administración</b><br><span class="mute">Profesores, cuadernos y avisos</span></span></a>` : ''}
+  <a href="#equipo"><span class="num">${S.equipo.length}</span><span class="grow"><b>Equipo</b><br><span class="mute">Jugadores del grupo</span></span></a>
+  <a href="#lesiones"><span class="num">${S.lesiones.length}</span><span class="grow"><b>Lesiones e incidencias</b></span></a>
+  <a href="#referencia"><span class="num">i</span><span class="grow"><b>Estructura de sesión y claves</b></span></a>
+  <a href="#copia"><span class="num">⇅</span><span class="grow"><b>Copia de seguridad</b><br><span class="mute">Descargar o restaurar tus datos</span></span></a></div>
+  <div class="note">Tu cuaderno se guarda en tu cuenta y lo puedes abrir desde cualquier dispositivo. El administrador del centro puede consultarlo. Usa nombres de pila o iniciales para los jugadores.</div>
+  <p class="mute">${esc(C.intro)}</p>`;
+
+V.equipo = () => `<p><a href="#mas">← Más</a></p><div class="row"><h2 class="grow">Equipo</h2><button class="pri" data-act="newJug">+ Jugador</button></div>
+  <p class="mute">Recomendado: nombre de pila o iniciales.</p>
+  ${S.equipo.map(j => `<div class="card"><div class="row"><div style="width:80px"><label for="d${j.id}">Dorsal</label><input id="d${j.id}" inputmode="numeric" data-eq="${j.id}.dorsal" value="${esc(j.dorsal)}"></div><div class="grow"><label for="n${j.id}">Nombre</label><input id="n${j.id}" data-eq="${j.id}.nombre" value="${esc(j.nombre)}"></div></div>
+  <label for="o${j.id}">Observaciones</label><input id="o${j.id}" data-eq="${j.id}.obs" value="${esc(j.obs)}">
+  <p style="margin-top:8px"><button class="del" data-act="del" data-id="equipo:${j.id}">Borrar</button></p></div>`).join('') || `<div class="empty">Sin jugadores todavía.</div>`}`;
+
+V.lesiones = () => `<p><a href="#mas">← Más</a></p><div class="row"><h2 class="grow">Lesiones e incidencias</h2><button class="pri" data-act="newLes">+ Añadir</button></div>
+  ${S.lesiones.map(l => { cur = l; return `<div class="card" data-les="${l.id}"><div class="g2"><div><label>Jugador/a</label><select data-lf="${l.id}.jug"><option value="">—</option>${S.equipo.map(j => `<option value="${j.id}" ${l.jug === j.id ? 'selected' : ''}>${esc(j.nombre || j.dorsal)}</option>`).join('')}</select></div><div><label>Fecha</label><input type="date" data-lf="${l.id}.fecha" value="${esc(l.fecha)}"></div></div>
+  <label>Qué ocurrió</label><textarea data-lf="${l.id}.que">${esc(l.que)}</textarea>
+  <div class="g2"><div><label>Dónde / actividad</label><input data-lf="${l.id}.donde" value="${esc(l.donde)}"></div><div><label>Vuelta prevista</label><input type="date" data-lf="${l.id}.vuelta" value="${esc(l.vuelta)}"></div></div>
+  <label class="row" style="color:var(--ink)"><input type="checkbox" style="width:24px;height:24px" data-lf="${l.id}.aviso" ${l.aviso ? 'checked' : ''}> Atención / aviso a la familia hecho</label>
+  <button class="del" data-act="del" data-id="lesiones:${l.id}">Borrar</button></div>`; }).join('') || `<div class="empty">Sin incidencias registradas.</div>`}`;
+app.addEventListener('input', e => { const f = e.target.dataset.lf; if (f) { const [id, k] = f.split('.'); const l = S.lesiones.find(x => x.id === id); if (l) { l[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; save(); } } });
+
+V.referencia = () => `<p><a href="#mas">← Más</a></p><h2>Estructura de sesión</h2>
+  ${C.sesion.map(s => `<div class="card"><div class="row"><b class="grow">${esc(s[0])}</b><span class="tag">${esc(s[1])}</span></div><p style="margin-top:6px">${esc(s[2])}</p></div>`).join('')}
+  <p class="mute">Tiempos orientativos para una sesión de 45–60 minutos; ajústalos a la duración real de vuestros entrenamientos.</p>
+  <h3>Claves para la iniciación</h3><ul>${C.claves.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`;
+
+V.copia = () => `<p><a href="#mas">← Más</a></p><h2>Copia de seguridad</h2>
+  <p>Tu cuaderno se guarda en tu cuenta. Además, puedes descargar una copia en un archivo por si acaso. Restaurar una copia sustituye todo el cuaderno actual.</p>
+  <div class="row"><button class="pri" data-act="exp">Descargar copia</button><button data-act="imp">Restaurar copia</button><button data-act="copy">Copiar datos</button></div>
+  <input type="file" id="impfile" accept="application/json,.json" hidden>
+  <p class="mute" style="margin-top:12px">${S.sesiones.length} sesiones · ${S.partidos.length} partidos · ${S.equipo.length} jugadores · ${S.lesiones.length} incidencias</p>`;
+
+// ---------- avisos ----------
+const fts = t => t && t.toDate ? t.toDate().toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const unread = () => avisos.filter(a => !mineData().leidos?.[a.id]).length;
+const mineData = () => (viewing ? mine : S) || {};
+V.avisos = () => {
+  const L = mineData().leidos || (mineData().leidos = {});
+  const html = `<h2>Avisos</h2>${avisos.length ? avisos.map(a => `<div class="card ${L[a.id] ? '' : 'meso'}"><div class="row"><b class="grow">${esc(a.titulo)}</b><span class="mute">${fts(a.fecha)}</span></div><p style="margin-top:6px;white-space:pre-wrap">${esc(a.texto)}</p>${a.para !== 'todos' ? '<span class="tag">Solo para ti</span>' : ''}</div>`).join('') : '<div class="empty">No tienes avisos.</div>'}`;
+  let changed = false; avisos.forEach(a => { if (!L[a.id]) { L[a.id] = true; changed = true; } });
+  if (changed && !viewing) { save(); setTimeout(badge, 0); }
+  return html;
+};
+function badge() { const b = document.getElementById('badge'); if (!b) return; const n = unread(); b.textContent = n; b.hidden = !n; }
+let unsubs = [];
+function listenAvisos() {
+  unsubs.forEach(u => u()); unsubs = [];
+  const got = {};
+  const merge = () => { avisos = Object.values(got).flat().sort((a, b) => (b.fecha?.seconds || 9e9) - (a.fecha?.seconds || 9e9)); badge(); if ((location.hash || '').startsWith('#avisos')) render(); };
+  const sub = (k, q) => unsubs.push(F.onSnapshot(q, snap => { got[k] = snap.docs.map(d => ({ id: d.id, ...d.data() })); merge(); }, e => console.warn('avisos', e.code)));
+  const col = F.collection(db, 'avisos');
+  sub('todos', F.query(col, F.where('para', '==', 'todos')));
+  sub('mio', F.query(col, F.where('para', '==', ME.email)));
+}
+
+// ---------- administración ----------
+let adm = { permitidos: [], cuadernos: [], enviados: [] };
+async function loadAdmin() {
+  const [p, c, a] = await Promise.all(['permitidos', 'cuadernos', 'avisos'].map(n => F.getDocs(F.collection(db, n))));
+  adm.permitidos = p.docs.map(d => ({ email: d.id, ...d.data() })).sort((x, y) => x.email.localeCompare(y.email));
+  adm.cuadernos = c.docs.map(d => ({ uid: d.id, ...d.data() }));
+  adm.enviados = a.docs.map(d => ({ id: d.id, ...d.data() })).sort((x, y) => (y.fecha?.seconds || 9e9) - (x.fecha?.seconds || 9e9));
+  adm.loaded = true;
+}
+V.admin = () => {
+  if (!isAdmin) return V.plan();
+  if (!adm.loaded) { loadAdmin().then(render, e => { console.error(e); toast('No se pudieron cargar los datos'); }); return '<p class="empty">Cargando…</p>'; }
+  const byMail = Object.fromEntries(adm.cuadernos.map(c => [c.email, c]));
+  return `<p><a href="#mas">← Más</a></p><h2>Panel de administración</h2>
+  <div class="card"><h3 style="margin-top:0">Profesores autorizados</h3>
+  <p class="mute">Solo pueden entrar los correos de esta lista. Cada profesor se registra con su correo y su contraseña.</p>
+  <div class="g2"><div><label for="ad-email">Correo</label><input id="ad-email" type="email" autocomplete="off"></div><div><label for="ad-nom">Nombre</label><input id="ad-nom" autocomplete="off"></div></div>
+  <p style="margin-top:10px"><button class="pri" data-act="addPerm">Autorizar</button></p>
+  ${adm.permitidos.map(p => { const c = byMail[p.email]; return `<div class="ej row"><div class="grow"><b>${esc(p.nombre || p.email)}</b><br><span class="mute">${esc(p.email)} · ${c ? `${(c.datos?.sesiones || []).length} sesiones · ${(c.datos?.partidos || []).length} partidos` : 'aún no ha entrado'}</span></div>${c ? `<button data-act="verU" data-uid="${esc(c.uid)}">Ver cuaderno</button>` : ''}<button class="del" data-act="delPerm" data-email="${esc(p.email)}">Quitar</button></div>`; }).join('') || '<p class="mute">Todavía no hay profesores autorizados.</p>'}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Enviar un aviso</h3>
+  <label for="av-para">Para</label><select id="av-para"><option value="todos">Todos los profesores</option>${adm.permitidos.map(p => `<option value="${esc(p.email)}">${esc(p.nombre || p.email)}</option>`).join('')}</select>
+  <label for="av-tit">Título</label><input id="av-tit" autocomplete="off">
+  <label for="av-txt">Mensaje</label><textarea id="av-txt"></textarea>
+  <p style="margin-top:10px"><button class="pri" data-act="sendAviso">Enviar aviso</button></p>
+  <h3>Avisos enviados</h3>
+  ${adm.enviados.map(a => `<div class="ej row"><div class="grow"><b>${esc(a.titulo)}</b> <span class="mute">· ${a.para === 'todos' ? 'Todos' : esc(a.para)} · ${fts(a.fecha)}</span><br>${esc(a.texto)}</div><button class="del" data-act="delAviso" data-id="${esc(a.id)}">Borrar</button></div>`).join('') || '<p class="mute">Ninguno todavía.</p>'}
+  </div>
+  <p><button data-act="reloadAdmin">Actualizar datos</button></p>`;
+};
+const val = id => (document.getElementById(id)?.value || '').trim();
+Object.assign(ACTS, {
+  async addPerm() { const email = val('ad-email').toLowerCase(), nombre = val('ad-nom'); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Escribe un correo válido'); await F.setDoc(F.doc(db, 'permitidos', email), { nombre, alta: F.serverTimestamp() }); toast('Autorizado'); adm.loaded = false; render(); },
+  async delPerm(b) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro?'; return; } await F.deleteDoc(F.doc(db, 'permitidos', b.dataset.email)); toast('Acceso retirado. Su cuaderno se conserva.'); adm.loaded = false; render(); },
+  async sendAviso() { const para = val('av-para'), titulo = val('av-tit'), texto = val('av-txt'); if (!titulo) return toast('Pon un título'); await F.addDoc(F.collection(db, 'avisos'), { para, titulo, texto, fecha: F.serverTimestamp(), de: ME.email }); toast('Aviso enviado'); adm.loaded = false; render(); },
+  async delAviso(b) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro?'; return; } await F.deleteDoc(F.doc(db, 'avisos', b.dataset.id)); adm.loaded = false; render(); },
+  reloadAdmin() { adm.loaded = false; render(); },
+  verU(b) { const c = adm.cuadernos.find(x => x.uid === b.dataset.uid); if (!c) return; mine = S; S = Object.assign(blank(), c.datos || {}); viewing = c; location.hash = 'sesiones'; render(); },
+  salirVista() { S = mine; mine = null; viewing = null; location.hash = 'admin'; render(); },
+  async logout() { if (saveT) await flush(); authView = 'login'; location.hash = ''; F.signOut(auth); },
+  // acceso
+  async login() { const e = val('lg-email').toLowerCase(), p = val('lg-pass'); if (!e || !p) return toast('Escribe correo y contraseña'); try { await F.signInWithEmailAndPassword(auth, e, p); } catch (err) { toast(errMsg(err)); } },
+  async registro() { const e = val('lg-email').toLowerCase(), p = val('lg-pass'), n = val('lg-nom'); if (!e || p.length < 8) return toast('Escribe tu correo y una contraseña de al menos 8 caracteres'); try { const r = await F.createUserWithEmailAndPassword(auth, e, p); if (n) await F.updateProfile(r.user, { displayName: n }); await F.sendEmailVerification(r.user); toast('Te hemos enviado un correo de verificación'); } catch (err) { toast(errMsg(err)); } },
+  async reset() { const e = val('lg-email').toLowerCase(); if (!e) return toast('Escribe tu correo arriba'); try { await F.sendPasswordResetEmail(auth, e); } catch (err) {} toast('Si el correo existe, recibirás un enlace para cambiar la contraseña'); },
+  async reenviar() { try { await F.sendEmailVerification(auth.currentUser); toast('Correo reenviado'); } catch (err) { toast(errMsg(err)); } },
+  async yaVerificado() { await auth.currentUser.reload(); await auth.currentUser.getIdToken(true); boot(auth.currentUser); },
+  modo(b) { authView = b.dataset.m; showAuth(); }
+});
+const errMsg = e => ({ 'auth/invalid-credential': 'Correo o contraseña incorrectos', 'auth/wrong-password': 'Correo o contraseña incorrectos', 'auth/user-not-found': 'Correo o contraseña incorrectos', 'auth/email-already-in-use': 'Ese correo ya tiene cuenta: entra con tu contraseña', 'auth/invalid-email': 'El correo no es válido', 'auth/weak-password': 'La contraseña es demasiado corta', 'auth/too-many-requests': 'Demasiados intentos. Espera unos minutos', 'auth/network-request-failed': 'Sin conexión' }[e.code] || 'Algo ha fallado (' + (e.code || e.message) + ')');
+
+// ---------- pantallas de acceso ----------
+const nav = document.getElementById('nav');
+function shell(html) { nav.hidden = true; document.body.style.paddingBottom = '0'; app.innerHTML = html; }
+function showAuth() {
+  const reg = authView === 'registro';
+  shell(`<h2>${reg ? 'Crear cuenta' : 'Entrar'}</h2>
+  <div class="card"><form id="lg" novalidate>
+  ${reg ? '<label for="lg-nom">Nombre</label><input id="lg-nom" autocomplete="name">' : ''}
+  <label for="lg-email">Correo electrónico</label><input id="lg-email" type="email" autocomplete="email" inputmode="email">
+  <label for="lg-pass">Contraseña${reg ? ' (mínimo 8 caracteres)' : ''}</label><input id="lg-pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}">
+  <p style="margin-top:14px" class="row"><button class="pri" type="submit">${reg ? 'Crear cuenta' : 'Entrar'}</button>${reg ? '' : '<button type="button" data-act="reset">He olvidado la contraseña</button>'}</p>
+  </form></div>
+  <p>${reg ? '¿Ya tienes cuenta? <button data-act="modo" data-m="login">Entrar</button>' : '¿Primera vez? <button data-act="modo" data-m="registro">Crear cuenta</button>'}</p>
+  <p class="mute">Solo pueden usar la app los correos que el administrador haya autorizado.</p>`);
+  document.getElementById('lg').addEventListener('submit', e => { e.preventDefault(); reg ? ACTS.registro() : ACTS.login(); });
+}
+function showVerify(u) { shell(`<h2>Verifica tu correo</h2><div class="card"><p>Te hemos enviado un enlace a <b>${esc(u.email)}</b>. Ábrelo (mira también en spam) y después vuelve aquí.</p><p class="row"><button class="pri" data-act="yaVerificado">Ya lo he verificado</button><button data-act="reenviar">Reenviar correo</button><button data-act="logout">Salir</button></p></div>`); }
+function showBlocked(u) { shell(`<h2>Acceso pendiente</h2><div class="card"><p>Tu correo <b>${esc(u.email)}</b> todavía no está autorizado. Pide al administrador que te dé de alta y vuelve a entrar.</p><p class="row"><button class="pri" data-act="yaVerificado">Volver a comprobar</button><button data-act="logout">Salir</button></p></div>`); }
+
+async function boot(u) {
+  unsubs.forEach(x => x()); unsubs = []; viewing = null; mine = null; adm = { permitidos: [], cuadernos: [], enviados: [] };
+  if (!u) { ME = null; S = blank(); return showAuth(); }
+  if (!u.emailVerified) return showVerify(u);
+  ME = { uid: u.uid, email: (u.email || '').toLowerCase() }; isAdmin = ADM.includes(ME.email);
+  shell('<p class="empty">Cargando tu cuaderno…</p>');
+  try {
+    if (!isAdmin) { const p = await F.getDoc(F.doc(db, 'permitidos', ME.email)); if (!p.exists()) return showBlocked(u); perfil = p.data(); }
+    perfil.nombre = perfil.nombre || u.displayName || '';
+    const d = await F.getDoc(F.doc(db, 'cuadernos', ME.uid));
+    if (d.exists()) S = Object.assign(blank(), d.data().datos || {});
+    else {
+      S = blank();
+      try { const loc = JSON.parse(localStorage.getItem(KEY) || 'null'); if (loc) { S = Object.assign(blank(), loc); toast('Hemos pasado a tu cuenta lo que tenías en este móvil'); } } catch (e) {}
+      save();
+    }
+  } catch (e) {
+    console.error(e);
+    if (e.code === 'permission-denied') return showBlocked(u);
+    return shell(`<h2>Sin conexión</h2><div class="card"><p>No se pudo cargar tu cuaderno. Revisa la conexión y vuelve a intentarlo.</p><p><button class="pri" data-act="yaVerificado">Reintentar</button></p></div>`);
+  }
+  listenAvisos();
+  nav.hidden = false; document.body.style.paddingBottom = '';
+  render();
+}
+
+// ---------- router ----------
+function render() {
+  if (!ME) return;
+  const h = location.hash.slice(1) || 'plan';
+  const [v, id] = h.includes('-') ? [h.slice(0, h.indexOf('-')), h.slice(h.indexOf('-') + 1)] : [h, null];
+  cur = null;
+  const fn = V[v] || V.plan;
+  const keep = window.scrollY, same = render.last === h;
+  const open = [...app.querySelectorAll('details[open]')].map(d => d.id);
+  app.innerHTML = (viewing ? `<div class="note row" style="margin-top:0"><span class="grow">Estás viendo el cuaderno de <b>${esc(viewing.nombre || viewing.email)}</b> (solo lectura).</span><button data-act="salirVista" data-keep>Salir</button></div>` : '') + fn(id);
+  open.forEach(i => { const d = document.getElementById(i); if (d) d.open = true; });
+  if (v === 'sesion' || v === 'partido') cur = (v === 'sesion' ? S.sesiones : S.partidos).find(x => x.id === id) || null;
+  if (viewing) app.querySelectorAll('input,textarea,select,button:not([data-keep])').forEach(e => { e.disabled = true; });
+  const tab = { sesion: 'sesiones', partido: 'partidos', equipo: 'mas', lesiones: 'mas', referencia: 'mas', copia: 'mas', admin: 'mas' }[v] || v;
+  document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
+  badge();
+  window.scrollTo(0, same ? keep : 0);
+  render.last = h;
+}
+addEventListener('hashchange', render);
+document.getElementById('sport').textContent = C.nombre;
+F.onAuthStateChanged(auth, boot);
+}
+if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }

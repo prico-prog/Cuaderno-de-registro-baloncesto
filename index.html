@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuaderno del entrenador</title>
+<meta name="claude:search" content="Aplicación web para profesores y entrenadores de iniciación deportiva: consultar la planificación de la temporada por mesociclos y registrar sesiones, partidos amistosos y lesiones desde el móvil, con cuentas de profesor, panel de administración y avisos. Diseño naranja de baloncesto con pestañas inferiores, tipo cuaderno de registro digital.">
+<meta name="theme-color" content="#E8702A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cuaderno">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--acc:#E8702A;--acc2:light-dark(#fff1e8,#3a2214);--bg:light-dark(#ffffff,#16120f);--card:light-dark(#faf7f4,#221c18);--ink:light-dark(#1d1712,#f4ede6);--mute:light-dark(#6b5f55,#b5a89c);--line:light-dark(#e6ddd4,#3a312a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-bottom:96px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+header{background:var(--acc);color:#fff;padding:14px 16px 16px}
+header .top{display:flex;align-items:center;gap:10px;max-width:900px;margin:auto}
+header h1{font:700 30px/1.05 "Barlow Condensed",sans-serif;margin:0;flex:1}
+header small{display:block;font:500 14px Barlow;opacity:.9}
+header svg{width:44px;height:44px;flex:none}
+main{max-width:900px;margin:auto;padding:16px}
+h2{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 12px}
+h3{font:700 20px/1.15 "Barlow Condensed",sans-serif;margin:18px 0 8px}
+p{margin:0 0 10px}
+.mute{color:var(--mute);font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav a{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;min-height:56px;color:var(--mute);text-decoration:none;font-size:12px;font-weight:600}
+nav a svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2}
+nav a.on{color:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+button,.btn{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.del{color:#c0392b}
+button:disabled{opacity:.6}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+label{display:block;font-size:14px;font-weight:600;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;font:16px Barlow,sans-serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{min-height:70px;resize:vertical}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
+.list a{display:flex;gap:12px;align-items:center;padding:12px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;min-height:56px}
+.num{flex:none;width:40px;height:40px;border-radius:50%;background:var(--acc2);color:var(--acc);display:grid;place-items:center;font:700 18px "Barlow Condensed"}
+.num.done{background:var(--acc);color:#fff}
+.meso{border-left:6px solid var(--acc)}
+.meso summary{cursor:pointer;list-style:none;display:flex;gap:12px;align-items:center;min-height:44px}
+.meso summary::-webkit-details-marker{display:none}
+.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--acc2);color:var(--acc);margin:2px 4px 2px 0}
+ul{padding-left:20px;margin:4px 0 8px}
+.ej{border-top:1px solid var(--line);padding:10px 0}
+.ej b{color:var(--acc)}
+.bars{display:grid;gap:6px;margin:10px 0}
+.bar{display:grid;grid-template-columns:34px minmax(0,1fr);gap:8px;align-items:center;font-size:14px}
+.bar span{display:block;background:var(--acc);color:#fff;border-radius:6px;padding:4px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{min-width:44px;padding:0 10px}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.part{border-top:2px solid var(--acc2);padding-top:6px;margin-top:10px}
+.score{display:grid;grid-template-columns:70px repeat(6,minmax(0,1fr)) 50px;gap:4px;align-items:center;font-size:14px}
+.score input{padding:8px 2px;text-align:center}
+.pl{border-top:1px solid var(--line);padding:10px 0}
+.chk{display:flex;gap:4px;flex-wrap:wrap}
+.chk label{margin:0;display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid var(--line);border-radius:8px;color:var(--ink)}
+.chk input{width:auto;margin-right:2px}
+.big{font:700 40px/1 "Barlow Condensed";color:var(--acc)}
+.empty{text-align:center;padding:30px 10px;color:var(--mute)}
+.note{background:var(--acc2);border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px}
+.tabs button{flex:none}
+.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
+#toast.on{opacity:1}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+@media(max-width:420px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header><div class="top">
+<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#fff"/><circle cx="24" cy="24" r="21" fill="none" stroke="#1d1712" stroke-width="2"/><path d="M3 24h42M24 3v42M9 9c8 6 8 24 0 30M39 9c-8 6-8 24 0 30" fill="none" stroke="#1d1712" stroke-width="2"/></svg>
+<h1><small>Cuaderno del entrenador</small><span id="sport">Baloncesto</span></h1>
+</div></header>
+<main id="app"><p class="empty">Cargando…</p></main>
+<nav id="nav">
+<a href="#plan" data-v="plan"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 9h16M9 4v16"/></svg>Planificación</a>
+<a href="#sesiones" data-v="sesiones"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 11h7M9 15h7"/></svg>Sesiones</a>
+<a href="#partidos" data-v="partidos"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18"/></svg>Partidos</a>
+<a href="#avisos" data-v="avisos" style="position:relative"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>Avisos<b id="badge" hidden style="position:absolute;top:4px;right:calc(50% - 22px);background:#c0392b;color:#fff;border-radius:10px;font-size:11px;padding:0 6px">0</b></a>
+<a href="#mas" data-v="mas"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</a>
+</nav>
+<div id="toast" role="status"></div>
+<script src="data.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
