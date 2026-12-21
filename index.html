@@ -86,6 +86,16 @@ ul{padding-left:20px;margin:4px 0 8px}
 .ctiles{display:grid;gap:10px;margin:12px 0}
 .ctile{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:64px;padding:12px 16px;border:1px solid var(--line,#0002);border-left:8px solid var(--c);border-radius:12px;background:var(--card,#fff);color:var(--ink);text-align:left;cursor:pointer}
 .ctile b{font:700 22px/1.1 "Barlow Condensed",sans-serif}.ctile span{font-size:14px;opacity:.75;text-align:right}
+.dibs{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 6px}
+.dib{padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;width:150px;min-height:0;background:none}.dib canvas{display:block;width:100%}
+.dibnew{width:150px;min-height:80px;border-style:dashed}
+.piz{position:fixed;inset:0;z-index:20;background:#1d1712;color:#fff;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.piz-top{display:flex;gap:8px;align-items:center;padding:8px 10px}.piz-top b{flex:1;font:700 20px "Barlow Condensed",sans-serif}.piz-top select{width:auto;min-height:40px}
+.piz-area{flex:1;display:grid;place-items:center;min-height:0;padding:4px}.piz-area canvas{touch-action:none;border-radius:6px;background:#fff}
+.piz-tools{display:flex;gap:4px;overflow-x:auto;padding:6px 8px}.piz-tools button{flex:none;min-height:52px;min-width:58px;padding:2px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#2e2722;color:#fff;border:2px solid transparent;border-radius:10px}
+.piz-tools button span{font-size:20px;line-height:1.1}.piz-tools button small{font-size:11px;font-weight:500}.piz-tools button.on{border-color:#fff;background:#4a3f37}
+.piz-sub{align-items:center}.piz-sub button{min-height:44px;flex-direction:row;font-size:14px}.piz-col{display:flex;gap:6px;margin-right:6px}.piz-col button{min-width:36px;width:36px;min-height:36px;height:36px;border-radius:50%;border:2px solid #fff6;padding:0}.piz-col button.on{border:3px solid #FFD23F}
+.piz .del{background:#7a1f1f;color:#fff}
 .perm{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;margin:4px 0 8px}
 .pchk{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--ink);font-weight:500;min-height:36px}.pchk input{width:22px;height:22px}
 header{cursor:pointer}
@@ -110,6 +120,7 @@ header{cursor:pointer}
 </nav>
 <div id="toast" role="status"></div>
 <script src="data.js"></script>
+<script src="pizarra.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

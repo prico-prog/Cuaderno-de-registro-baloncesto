@@ -103,12 +103,41 @@ app.addEventListener('click', e => {
   if (act && ACTS[act]) ACTS[act](b);
 });
 
+// ---------- pizarra (dibujos de la parte principal) ----------
+const CAMPO_DEF = { baloncesto: 'baloncesto', futbol: 'futsal', voleibol: 'voleibol', predeporte: 'liso', natacion: 'piscina' };
+const DIB = {};
+const dibRef = id => F.doc(db, 'cuadernos', viewing ? viewing.uid : ME.uid, 'dibujos', id);
+function dibsHTML(s) {
+  const l = s.dib || [];
+  return `<label>Dibujos de las actividades</label><div class="dibs">${l.map((d, j) => `<button type="button" class="dib" data-keep data-act="openDib" data-id="${esc(d)}" aria-label="Abrir dibujo ${j + 1}"><canvas data-dib="${esc(d)}"></canvas></button>`).join('')}
+    ${viewing ? (l.length ? '' : '<p class="mute">Sin dibujos.</p>') : `<button type="button" class="dibnew" data-act="newDib" data-keep>＋ Dibujo</button>`}</div>`;
+}
+async function pintaDibs() {
+  for (const cv of app.querySelectorAll('canvas[data-dib]')) {
+    const id = cv.dataset.dib;
+    if (!DIB[id]) { try { const d = await F.getDoc(dibRef(id)); DIB[id] = d.exists() ? { campo: d.data().campo, items: JSON.parse(d.data().items || '[]') } : { campo: CAMPO_DEF[C.deporte] || 'liso', items: [] }; } catch (e) { console.warn(e); continue; } }
+    if (cv.isConnected) window.Pizarra.draw(cv, DIB[id].campo, DIB[id].items);
+  }
+}
+function editaDib(s, id) {
+  const d = DIB[id] || { campo: CAMPO_DEF[C.deporte] || 'liso', items: [] };
+  window.Pizarra.abrir({ campo: d.campo, items: d.items, titulo: 'Sesión ' + s.n, soloLectura: !!viewing,
+    onGuardar: (campo, items) => {
+      DIB[id] = { campo, items };
+      if (!(s.dib || []).includes(id)) { s.dib = (s.dib || []).concat(id); save(); }
+      F.setDoc(dibRef(id), { k: SPORT, ses: s.id, campo, items: JSON.stringify(items), act: F.serverTimestamp() }).catch(e => { console.warn(e); toast('No se pudo guardar el dibujo'); });
+      render();
+    },
+    onBorrar: (s.dib || []).includes(id) ? () => { s.dib = s.dib.filter(x => x !== id); delete DIB[id]; save(); F.deleteDoc(dibRef(id)).catch(() => {}); render(); } : null });
+}
 const ACTS = {
+  newDib() { if (cur && cur.partes) editaDib(cur, uid()); },
+  openDib(b) { if (cur && cur.partes) editaDib(cur, b.dataset.id); },
   newSes() { const n = S.sesiones.reduce((a, s) => Math.max(a, +s.n || 0), 0) + 1; const s = { id: uid(), n, fecha: today(), meso: guessMeso(), partes: PARTS.map(() => ({ ej: '', min: '', org: '' })) }; S.sesiones.push(s); save(); location.hash = 'sesion-' + s.id; },
   newPar() { const p = { id: uid(), n: S.partidos.length + 1, fecha: today(), lv: 'L', nos: {}, riv: {}, jug: {} }; S.partidos.push(p); save(); location.hash = 'partido-' + p.id; },
   newLes() { S.lesiones.unshift({ id: uid(), fecha: today() }); save(); render(); },
   newJug() { S.equipo.push({ id: uid(), dorsal: '', nombre: '', obs: '' }); save(); render(); setTimeout(() => { const l = app.querySelectorAll('[data-eq$=".nombre"]'); l[l.length - 1]?.focus(); }, 0); },
-  del(b) { const [list, id] = b.dataset.id.split(':'); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.sure = ''; b.textContent = b.dataset.lab || 'Borrar'; }, 3000); return; } S[list] = S[list].filter(x => x.id !== id); save(); toast('Borrado'); if (list === 'sesiones') location.hash = 'sesiones'; else if (list === 'partidos') location.hash = 'partidos'; else render(); },
+  del(b) { const [list, id] = b.dataset.id.split(':'); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.sure = ''; b.textContent = b.dataset.lab || 'Borrar'; }, 3000); return; } if (list === 'sesiones') { const s = S.sesiones.find(x => x.id === id); (s && s.dib || []).forEach(d => F.deleteDoc(dibRef(d)).catch(() => {})); } S[list] = S[list].filter(x => x.id !== id); save(); toast('Borrado'); if (list === 'sesiones') location.hash = 'sesiones'; else if (list === 'partidos') location.hash = 'partidos'; else render(); },
   exp() { const blob = new Blob([JSON.stringify({ app: 'cuaderno', sport: SPORT, v: 1, fecha: new Date().toISOString(), datos: S }, null, 1)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `cuaderno-${SPORT}-${today()}.json`; document.body.appendChild(a); a.click(); a.remove(); toast('Copia descargada'); },
   copy() { navigator.clipboard.writeText(JSON.stringify({ app: 'cuaderno', sport: SPORT, v: 1, datos: S })).then(() => toast('Copiado'), () => toast('No se pudo copiar')); },
   imp() { document.getElementById('impfile').click(); }
@@ -163,7 +192,8 @@ V.sesion = id => {
   <div class="card"><h3 style="margin-top:0">Desarrollo</h3><datalist id="ejl">${opts}</datalist>
   ${PARTS.map((p, i) => { const pt = s.partes[i] || (s.partes[i] = {}); return `<div class="part"><b>${p}</b>
     <div class="row"><div class="grow"><label for="p${i}e">Ejercicio (nº o código / nombre)</label><input id="p${i}e" list="ejl" data-part="${i}.ej" value="${esc(pt.ej)}"></div><div style="width:80px"><label for="p${i}m">Min</label><input id="p${i}m" type="number" inputmode="numeric" data-part="${i}.min" value="${esc(pt.min)}"></div></div>
-    <label for="p${i}o">Organización y consignas</label><textarea id="p${i}o" data-part="${i}.org">${esc(pt.org)}</textarea></div>`; }).join('')}
+    <label for="p${i}o">Organización y consignas</label><textarea id="p${i}o" data-part="${i}.org">${esc(pt.org)}</textarea>
+    ${i === 1 ? dibsHTML(s) : ''}</div>`; }).join('')}
   </div>
   <div class="card"><h3 style="margin-top:0">Valoración</h3><div class="g2">${area('bien', 'Qué funcionó')}${area('cambiar', 'Qué cambiar')}</div>
   ${RATES.map(r => `<label>${r[1]}</label>${seg(r[0], 5, 1)}`).join('')}
@@ -456,6 +486,7 @@ function render() {
   const tab = { sesion: 'sesiones', partido: 'partidos', equipo: 'mas', lesiones: 'mas', referencia: 'mas', copia: 'mas', admin: 'mas', categorias: 'inicio' }[v] || v;
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
   badge(); hbtnSync();
+  if (v === 'sesion') pintaDibs();
   window.scrollTo(0, same ? keep : 0);
   render.last = h;
 }
