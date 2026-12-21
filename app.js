@@ -130,11 +130,36 @@ function editaDib(s, id) {
     },
     onBorrar: (s.dib || []).includes(id) ? () => { s.dib = s.dib.filter(x => x !== id); delete DIB[id]; save(); F.deleteDoc(dibRef(id)).catch(() => {}); render(); } : null });
 }
+// ---------- calendario de sesiones y partidos ----------
+let calMes = null, calDia = null;
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function calHTML() {
+  const hoy = today(); if (!calDia) calDia = hoy; if (!calMes) calMes = calDia.slice(0, 7);
+  const [y, m] = calMes.split('-').map(Number), first = new Date(y, m - 1, 1), off = (first.getDay() + 6) % 7, dias = new Date(y, m, 0).getDate();
+  const ses = {}, par = {}; S.sesiones.forEach(s => s.fecha && (ses[s.fecha] = (ses[s.fecha] || []).concat(s))); S.partidos.forEach(p => p.fecha && (par[p.fecha] = (par[p.fecha] || []).concat(p)));
+  const nat = !!C.partido.natacion, parN = nat ? 'Prueba' : 'Partido';
+  let cells = '<span></span>'.repeat(off);
+  for (let d = 1; d <= dias; d++) { const f = `${calMes}-${String(d).padStart(2, '0')}`, ns = (ses[f] || []).length, np = (par[f] || []).length;
+    cells += `<button type="button" class="cd${f === hoy ? ' hoy' : ''}${f === calDia ? ' sel' : ''}" data-act="calDia" data-d="${f}" data-keep aria-label="${d} de ${MESES[m - 1]}${ns ? ', ' + ns + ' sesión' : ''}${np ? ', ' + np + ' ' + parN.toLowerCase() : ''}"><span>${d}</span><i>${ns ? '<b class="ds"></b>' : ''}${np ? '<b class="dp"></b>' : ''}</i></button>`; }
+  const ls = ses[calDia] || [], lp = par[calDia] || [];
+  const [cy, cm, cdd] = calDia.split('-').map(Number), wd = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][new Date(cy, cm - 1, cdd).getDay()];
+  return `<div class="card cal"><div class="calh"><button type="button" data-act="calMov" data-n="-1" data-keep aria-label="Mes anterior">‹</button><b>${MESES[m - 1]} ${y}</b><button type="button" data-act="calMov" data-n="1" data-keep aria-label="Mes siguiente">›</button><button type="button" data-act="calHoy" data-keep>Hoy</button></div>
+  <div class="calg">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<small>${x}</small>`).join('')}${cells}</div>
+  <p class="mute calley"><b class="ds"></b> Sesión <b class="dp"></b> ${parN}</p>
+  <div class="caldia"><b>${wd[0].toUpperCase() + wd.slice(1)} ${fdate(calDia)}</b>
+  ${ls.map(s => `<a href="#sesion-${s.id}" class="cit"><b class="ds"></b> Sesión ${esc(s.n)}${s.obj ? ' · ' + esc(s.obj) : ''}</a>`).join('')}
+  ${lp.map(p => `<a href="#partido-${p.id}" class="cit"><b class="dp"></b> ${nat ? (p.lv === 'V' ? 'Control' : 'Competición') : 'Partido'} ${esc(p.n)}${p.rival ? ' · ' + esc(p.rival) : ''}</a>`).join('')}
+  ${viewing ? (ls.length || lp.length ? '' : '<p class="mute">Nada este día.</p>') : `<div class="row" style="margin-top:6px"><button class="pri" data-act="newSes" data-d="${calDia}">+ Sesión este día</button><button data-act="newPar" data-d="${calDia}">+ ${nat ? 'Prueba' : 'Partido'} este día</button></div>`}</div></div>`;
+}
 const ACTS = {
+  calDia(b) { calDia = b.dataset.d; render(); },
+  calMov(b) { const [y, m] = calMes.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.n, 1); calMes = ymd(d).slice(0, 7); render(); },
+  calHoy() { calDia = today(); calMes = calDia.slice(0, 7); render(); },
   newDib() { if (cur && cur.partes) editaDib(cur, uid()); },
   openDib(b) { if (cur && cur.partes) editaDib(cur, b.dataset.id); },
-  newSes() { const n = S.sesiones.reduce((a, s) => Math.max(a, +s.n || 0), 0) + 1; const s = { id: uid(), n, fecha: today(), meso: guessMeso(), partes: PARTS.map(() => ({ ej: '', min: '', org: '' })) }; S.sesiones.push(s); save(); location.hash = 'sesion-' + s.id; },
-  newPar() { const p = { id: uid(), n: S.partidos.length + 1, fecha: today(), lv: 'L', nos: {}, riv: {}, jug: {} }; S.partidos.push(p); save(); location.hash = 'partido-' + p.id; },
+  newSes(b) { const f = (b && b.dataset.d) || today(); const n = S.sesiones.reduce((a, s) => Math.max(a, +s.n || 0), 0) + 1; const s = { id: uid(), n, fecha: f, meso: guessMeso(f), partes: PARTS.map(() => ({ ej: '', min: '', org: '' })) }; S.sesiones.push(s); save(); location.hash = 'sesion-' + s.id; },
+  newPar(b) { const p = { id: uid(), n: S.partidos.length + 1, fecha: (b && b.dataset.d) || today(), lv: 'L', nos: {}, riv: {}, jug: {} }; S.partidos.push(p); save(); location.hash = 'partido-' + p.id; },
   newLes() { S.lesiones.unshift({ id: uid(), fecha: today() }); save(); render(); },
   newJug() { S.equipo.push({ id: uid(), dorsal: '', nombre: '', obs: '' }); save(); render(); setTimeout(() => { const l = app.querySelectorAll('[data-eq$=".nombre"]'); l[l.length - 1]?.focus(); }, 0); },
   del(b) { const [list, id] = b.dataset.id.split(':'); if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro? Toca otra vez'; setTimeout(() => { b.dataset.sure = ''; b.textContent = b.dataset.lab || 'Borrar'; }, 3000); return; } if (list === 'sesiones') { const s = S.sesiones.find(x => x.id === id); (s && s.dib || []).forEach(d => F.deleteDoc(dibRef(d)).catch(() => {})); } S[list] = S[list].filter(x => x.id !== id); save(); toast('Borrado'); if (list === 'sesiones') location.hash = 'sesiones'; else if (list === 'partidos') location.hash = 'partidos'; else render(); },
@@ -147,7 +172,7 @@ app.addEventListener('change', e => {
   e.target.files[0].text().then(t => { const j = JSON.parse(t); if (j.app !== 'cuaderno' || !j.datos) throw 0; S = Object.assign(blank(), j.datos); save(); toast('Copia restaurada'); render(); }).catch(() => toast('Ese archivo no es una copia válida'));
 });
 
-function guessMeso() { const m = new Date().getMonth(); return [3, 3, 4, 5, 5, 0, 0, 0, 0, 1, 1, 1][m] + 1; }
+function guessMeso(f) { const m = f ? +f.slice(5, 7) - 1 : new Date().getMonth(); return [3, 3, 4, 5, 5, 0, 0, 0, 0, 1, 1, 1][m] + 1; }
 
 // ---------- vistas ----------
 const V = {};
@@ -177,6 +202,7 @@ V.plan = () => {
 V.sesiones = () => {
   const l = [...S.sesiones].sort((a, b) => b.n - a.n);
   return `<div class="row"><h2 class="grow">Sesiones</h2><button class="pri" data-act="newSes">+ Nueva sesión</button></div>
+  ${calHTML()}<h3>Todas las sesiones</h3>
   ${l.length ? `<div class="card list" style="padding:0">${l.map(s => `<a href="#sesion-${s.id}"><span class="num ${s.objetivo_ok || s.objetivo ? 'done' : ''}">${esc(s.n)}</span><span class="grow"><b>${esc(s.obj || 'Sin objetivo')}</b><br><span class="mute">${fdate(s.fecha)}${C.sinPlan ? "" : " · M" + esc(s.meso)}${s.asist ? ' · ' + esc(s.asist) + ' asistentes' : ''}</span></span></a>`).join('')}</div>` : `<div class="empty">Aún no hay sesiones. Toca «Nueva sesión» para registrar la primera.</div>`}`;
 };
 
@@ -203,6 +229,7 @@ V.sesion = id => {
 app.addEventListener('input', e => { const p = e.target.dataset.part; if (p && cur && cur.partes) { const [i, k] = p.split('.'); cur.partes[i][k] = e.target.value; save(); } });
 
 V.partidos = () => C.partido.natacion ? V.pruebas() : `<div class="row"><h2 class="grow">Partidos amistosos</h2><button class="pri" data-act="newPar">+ Nuevo partido</button></div>
+  ${calHTML()}<h3>Todos los partidos</h3>
   ${S.partidos.length ? `<div class="card list" style="padding:0">${S.partidos.map(p => { const t = tot(p); return `<a href="#partido-${p.id}"><span class="num">${esc(p.n)}</span><span class="grow"><b>${esc(p.rival || 'Rival sin nombre')}</b><br><span class="mute">${fdate(p.fecha)} · ${p.lv === 'V' ? 'Visitante' : 'Local'}</span></span><span class="big" style="font-size:24px">${t[0]}–${t[1]}</span></a>`; }).join('')}</div>` : `<div class="empty">Sin partidos todavía.</div>`}
   <div class="note">${esc(C.partido.nota)}</div>`;
 const tot = p => {
@@ -212,6 +239,7 @@ const tot = p => {
 function updTotals() { const t = tot(cur); const a = document.getElementById('tn'), b = document.getElementById('tr'); if (a) { a.textContent = t[0]; b.textContent = t[1]; } }
 
 V.pruebas = () => `<div class="row"><h2 class="grow">${esc(C.partido.titulo)}</h2><button class="pri" data-act="newPar">+ Nueva</button></div>
+  ${calHTML()}<h3>Todas</h3>
   ${S.partidos.length ? `<div class="card list" style="padding:0">${S.partidos.map(p => `<a href="#partido-${p.id}"><span class="num">${esc(p.n)}</span><span class="grow"><b>${esc(p.rival || 'Sin nombre')}</b><br><span class="mute">${fdate(p.fecha)} · ${p.lv === 'V' ? 'Control' : 'Competición'}${p.lugar ? ' · ' + esc(p.lugar) : ''}</span></span></a>`).join('')}</div>` : `<div class="empty">Todavía no hay competiciones ni controles.</div>`}
   <div class="note">${esc(C.partido.nota)}</div>`;
 V.prueba = p => {
