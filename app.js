@@ -410,7 +410,7 @@ async function boot(u) {
 
 // ---------- inicio: deportes y categorías ----------
 const permitidosMios = () => isAdmin ? Object.keys(ALL) : (perfil.cuadernos || []).filter(k => ALL[k]);
-function homeLook() { setLook('#92153D', 'Mis cuadernos', 'Cuaderno del entrenador', 'home', 'img/logo.png'); }
+function homeLook() { setLook('#92153D', 'Mis cuadernos', 'Cuaderno del entrenador', 'home', 'logo.png'); }
 const tile = (s, titulo, sub, attrs) => `<button class="tile" style="--c:${s.color}" ${attrs} data-keep><span class="tim">${icoHTML(s.img, s.icono)}</span><span class="tbd"><b>${esc(titulo)}</b><span>${esc(sub)}</span></span></button>`;
 const ctile = (s, titulo, sub, attrs) => `<button class="ctile" style="--c:${s.color}" ${attrs} data-keep><b>${esc(titulo)}</b><span>${esc(sub)}</span></button>`;
 V.inicio = () => {
