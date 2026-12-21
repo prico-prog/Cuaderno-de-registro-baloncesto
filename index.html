@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cuaderno del entrenador</title>
-<meta name="claude:search" content="Aplicación web para profesores y entrenadores de iniciación deportiva: consultar la planificación de la temporada por mesociclos y registrar sesiones, partidos amistosos y lesiones desde el móvil, con cuentas de profesor, panel de administración y avisos. Diseño naranja de baloncesto con pestañas inferiores, tipo cuaderno de registro digital.">
+<meta name="claude:search" content="Aplicación web para profesores y entrenadores de iniciación deportiva: consultar la planificación de la temporada por mesociclos y registrar sesiones, partidos amistosos y lesiones desde el móvil, con cuentas de profesor, panel de administración y avisos. Disponible para baloncesto, fútbol sala y voleibol; diseño de color según el deporte con pestañas inferiores, tipo cuaderno de registro digital.">
 <meta name="theme-color" content="#E8702A">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -14,12 +14,12 @@
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
 <style>
-:root{color-scheme:light dark;--acc:#E8702A;--acc2:light-dark(#fff1e8,#3a2214);--bg:light-dark(#ffffff,#16120f);--card:light-dark(#faf7f4,#221c18);--ink:light-dark(#1d1712,#f4ede6);--mute:light-dark(#6b5f55,#b5a89c);--line:light-dark(#e6ddd4,#3a312a)}
+:root{color-scheme:light dark;--acc:#E8702A;--acc2:color-mix(in srgb,var(--acc) 14%,var(--bg));--bg:light-dark(#ffffff,#16120f);--card:light-dark(#faf7f4,#221c18);--ink:light-dark(#1d1712,#f4ede6);--mute:light-dark(#6b5f55,#b5a89c);--line:light-dark(#e6ddd4,#3a312a)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-bottom:96px}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
-header{background:var(--acc);color:#fff;padding:14px 16px 16px}
+header{background:var(--acc);transition:none;color:#fff;padding:14px 16px 16px}
 header .top{display:flex;align-items:center;gap:10px;max-width:900px;margin:auto}
 header h1{font:700 30px/1.05 "Barlow Condensed",sans-serif;margin:0;flex:1}
 header small{display:block;font:500 14px Barlow;opacity:.9}
@@ -77,14 +77,22 @@ ul{padding-left:20px;margin:4px 0 8px}
 .tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
 #toast.on{opacity:1}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:12px 0}
+.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:170px;padding:16px;border:0;border-radius:16px;background:var(--c);color:#fff;text-align:center;cursor:pointer}
+.tile svg{width:72px;height:72px}.tile b{font:700 24px/1.1 "Barlow Condensed",sans-serif}.tile span{font-size:14px;opacity:.92}
+.perm{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;margin:4px 0 8px}
+.pchk{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--ink);font-weight:500;min-height:36px}.pchk input{width:22px;height:22px}
+header{cursor:pointer}
+.pdet summary{cursor:pointer;min-height:44px;padding:10px 0;list-style-position:inside}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:420px){.g3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
 <header><div class="top">
-<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" fill="#fff"/><circle cx="24" cy="24" r="21" fill="none" stroke="#1d1712" stroke-width="2"/><path d="M3 24h42M24 3v42M9 9c8 6 8 24 0 30M39 9c-8 6-8 24 0 30" fill="none" stroke="#1d1712" stroke-width="2"/></svg>
-<h1><small>Cuaderno del entrenador</small><span id="sport">Baloncesto</span></h1>
+<svg id="ico" viewBox="0 0 48 48" aria-hidden="true"></svg>
+<h1 title="Ir a mis cuadernos"><small id="sub">Cuaderno del entrenador</small><span id="sport">Cuaderno</span></h1>
+<button id="hbtn" type="button" hidden style="flex:none;min-height:40px;padding:0 12px;border-radius:20px;border:1px solid #ffffff99;background:#ffffff22;color:#fff;font-size:14px">⇄ Cuadernos</button>
 </div></header>
 <main id="app"><p class="empty">Cargando…</p></main>
 <nav id="nav">

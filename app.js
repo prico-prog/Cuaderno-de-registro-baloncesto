@@ -1,9 +1,46 @@
 import * as F from './firebase.js';
 import { firebaseConfig, ADMINS, USE_EMULATORS } from './firebase-config.js';
 {
-const SPORT = 'baloncesto';
-const C = window.CUADERNOS[SPORT];
-const KEY = 'cuaderno.v1.' + SPORT;
+const CONT = window.CUADERNOS;
+const PARTIDO_GEN = { periodos: 2, per: ['1ª', '2ª'], cols: ['Puntos'], marcador: 'Marcador', jug: 'Juega en la parte', formato: 'Adapta el formato a lo que acordéis con el otro equipo.', nota: 'Acordar con el otro entrenador el formato, quién arbitra y si se lleva el marcador. Conviene que todos jueguen un tiempo similar y que prime el juego sobre el resultado.' };
+const ALL = {}, SPORTS = {};
+for (const d of window.DEPORTES) {
+  SPORTS[d.id] = { nombre: d.nombre, icono: d.icono, color: d.color, cats: d.cats.map(c => c.id) };
+  const base = CONT[d.partido];
+  for (const c of d.cats) {
+    const src = c.contenido && CONT[c.contenido];
+    ALL[c.id] = Object.assign({ intro: '', progresion: '', leyendaEj: '', sesion: CONT.baloncesto.sesion, sesionNota: CONT.baloncesto.sesionNota, claves: [], mesos: [] }, src || {},
+      { deporte: d.id, nombre: d.nombre, sub: c.nombre, color: d.color, icono: d.icono, partido: (src || base || {}).partido || PARTIDO_GEN, sinPlan: !src });
+  }
+}
+let SPORT = 'baloncesto';
+let C = ALL[SPORT];
+const KEY = 'cuaderno.v1.baloncesto';
+let LIB = {}, leidos = {}, abierto = false, dirty = new Set();
+function setLook(color, titulo, sub, icono) {
+  document.documentElement.style.setProperty('--acc', color);
+  document.querySelector('header').style.background = color;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', color);
+  document.getElementById('sport').textContent = titulo;
+  document.getElementById('sub').textContent = sub;
+  document.getElementById('ico').innerHTML = ICONS[icono] || ICONS.basket;
+}
+function setSport(k) {
+  SPORT = ALL[k] ? k : 'baloncesto'; C = ALL[SPORT];
+  document.documentElement.style.setProperty('--acc', C.color);
+  document.querySelector('header').style.background = C.color;
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', C.color);
+  document.getElementById('sport').textContent = C.nombre;
+  document.getElementById('sub').textContent = C.sub ? 'Cuaderno del entrenador · ' + C.sub : 'Cuaderno del entrenador';
+  document.getElementById('ico').innerHTML = ICONS[C.icono] || ICONS.basket;
+}
+const ICONS = {
+  basket: '<circle cx="24" cy="24" r="21" fill="#fff" stroke="#1d1712" stroke-width="2"/><path d="M3 24h42M24 3v42M9 9c8 6 8 24 0 30M39 9c-8 6-8 24 0 30" fill="none" stroke="#1d1712" stroke-width="2"/>',
+  futbol: '<circle cx="24" cy="24" r="21" fill="#fff" stroke="#1d1712" stroke-width="2"/><path d="M24 15l8 6-3 10h-10l-3-10z" fill="#1d1712"/><path d="M24 15V4M32 21l10-4M29 31l6 9M19 31l-6 9M16 21L6 17" stroke="#1d1712" stroke-width="2"/>',
+  home: '<path d="M8 24L24 10l16 14v16H30V30h-12v10H8z" fill="#fff"/>',
+  pre: '<circle cx="24" cy="24" r="21" fill="#fff" stroke="#1d1712" stroke-width="2"/><path d="M24 9l4.4 9 9.9 1.4-7.2 7 1.7 9.8L24 31.6l-8.8 4.6 1.7-9.8-7.2-7 9.9-1.4z" fill="#1d1712"/>',
+  voley: '<circle cx="24" cy="24" r="21" fill="#fff" stroke="#1d1712" stroke-width="2"/><path d="M24 3c-4 10-2 18 6 23M45 24c-10-3-18 0-21 0M10 39c6-9 14-13 14-13M24 26c-2 9 2 15 8 17M24 26c-9-2-17 1-21 6" fill="none" stroke="#1d1712" stroke-width="2"/>'
+};
 const PARTS = ['Calentamiento', 'Parte principal', 'Juego', 'Vuelta a la calma'];
 const RATES = [['objetivo', 'Objetivo conseguido'], ['implicacion', 'Implicación del grupo'], ['intensidad', 'Intensidad']];
 const ADM = ADMINS.map(e => e.trim().toLowerCase());
@@ -16,17 +53,20 @@ try { db = F.initializeFirestore(fbApp, { localCache: F.persistentLocalCache({ t
 catch (e) { db = F.initializeFirestore(fbApp, {}); }
 if (USE_EMULATORS) { F.connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true }); F.connectFirestoreEmulator(db, '127.0.0.1', 8080); }
 
-const blank = () => ({ equipo: [], sesiones: [], partidos: [], lesiones: [], leidos: {}, mesos: C.mesos.map(() => ({ fechas: '', notas: '', hechos: {} })) });
+const blank = () => ({ equipo: [], sesiones: [], partidos: [], lesiones: [], mesos: (C.mesos.length ? C.mesos : [0]).map(() => ({ fechas: '', notas: '', hechos: {} })) });
 let S = blank(), ME = null, isAdmin = false, perfil = {}, viewing = null, mine = null, avisos = [], authView = 'login';
 let saveT = null;
 const flush = () => {
   clearTimeout(saveT); saveT = null;
   if (viewing || !ME) return Promise.resolve();
-  return F.setDoc(F.doc(db, 'cuadernos', ME.uid), { email: ME.email, nombre: perfil.nombre || '', sport: SPORT, datos: S, actualizado: F.serverTimestamp() }, { merge: true })
+  if (!dirty.size) return Promise.resolve();
+  const upd = { actualizado: F.serverTimestamp(), ultimo: SPORT };
+  dirty.forEach(k => { if (LIB[k]) upd['libros.' + k] = LIB[k]; }); dirty.clear();
+  return F.updateDoc(F.doc(db, 'cuadernos', ME.uid), upd)
     .catch(e => { console.error(e); toast('No se pudo guardar: revisa la conexión'); });
 };
-const save = () => { if (viewing || !ME) return; clearTimeout(saveT); saveT = setTimeout(flush, 1200); };
-addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveT) flush(); });
+const save = () => { if (viewing || !ME || !abierto) return; LIB[SPORT] = S; dirty.add(SPORT); clearTimeout(saveT); saveT = setTimeout(flush, 1200); };
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && dirty.size) flush(); });
 
 const app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -84,6 +124,8 @@ function guessMeso() { const m = new Date().getMonth(); return [3, 3, 4, 5, 5, 0
 // ---------- vistas ----------
 const V = {};
 V.plan = () => {
+  if (C.sinPlan) return `<h2>Planificación de la temporada</h2><div class="card meso"><p><b>${esc(C.nombre)} · ${esc(C.sub)}</b> todavía no tiene planificación de mesociclos.</p><p>Ya puedes usar este cuaderno para registrar sesiones, partidos amistosos, el equipo y las lesiones.</p></div>
+    <label for="mn0">Notas de planificación</label><textarea id="mn0" data-mf="0.notas">${esc(S.mesos[0]?.notas)}</textarea>`;
   const tot = C.mesos.reduce((a, m) => a + m.sem, 0);
   return `<h2>Planificación de la temporada</h2>
   <p>Curso de septiembre a junio, 2 sesiones por semana. Unas ${tot} semanas de entrenamiento (cifra orientativa).</p>
@@ -94,7 +136,7 @@ V.plan = () => {
     return `<details class="card meso" id="m${i + 1}"><summary><span class="num ${done === m.ej.length ? 'done' : ''}">M${i + 1}</span><span class="grow"><b>${esc(m.t)}</b><br><span class="mute">${esc(m.meses)} · ${m.sem} semanas · ${m.ses} sesiones · ${done}/${m.ej.length} ejercicios trabajados</span></span></summary>
     <h3>Objetivos</h3><ul>${m.obj.map(o => `<li>${esc(o)}</li>`).join('')}</ul>
     <h3>Contenidos</h3>${m.con.map(c => `<p><span class="tag">${esc(c[0])}</span>${esc(c[1])}</p>`).join('')}
-    <h3>Ejercicios propuestos</h3><p class="mute">Número = libro de E. Burgos, simplificado · J-xx = juego propio. Marca los que ya has trabajado.</p>
+    <h3>Ejercicios propuestos</h3><p class="mute">${esc(C.leyendaEj || '')} Marca los que ya has trabajado.</p>
     ${m.ej.map(e => `<div class="ej row"><input type="checkbox" style="width:24px;height:24px" id="h${i}${e[0]}" data-hecho="${i}|${esc(e[0])}" ${h[e[0]] ? 'checked' : ''} aria-label="Trabajado"><div class="grow"><b>${esc(e[0])}</b> · <strong>${esc(e[1])}</strong><br>${esc(e[2])}<br><span class="mute">Variante: ${esc(e[3])}</span></div></div>`).join('')}
     <h3>Microciclo tipo</h3><p><span class="tag">A</span>${esc(m.micro[0])}</p><p><span class="tag">B</span>${esc(m.micro[1])}</p>
     <h3>¿Lo hemos conseguido?</h3><p>${esc(m.check)}</p>
@@ -107,7 +149,7 @@ V.plan = () => {
 V.sesiones = () => {
   const l = [...S.sesiones].sort((a, b) => b.n - a.n);
   return `<div class="row"><h2 class="grow">Sesiones</h2><button class="pri" data-act="newSes">+ Nueva sesión</button></div>
-  ${l.length ? `<div class="card list" style="padding:0">${l.map(s => `<a href="#sesion-${s.id}"><span class="num ${s.objetivo_ok || s.objetivo ? 'done' : ''}">${esc(s.n)}</span><span class="grow"><b>${esc(s.obj || 'Sin objetivo')}</b><br><span class="mute">${fdate(s.fecha)} · M${esc(s.meso)}${s.asist ? ' · ' + esc(s.asist) + ' asistentes' : ''}</span></span></a>`).join('')}</div>` : `<div class="empty">Aún no hay sesiones. Toca «Nueva sesión» para registrar la primera.</div>`}`;
+  ${l.length ? `<div class="card list" style="padding:0">${l.map(s => `<a href="#sesion-${s.id}"><span class="num ${s.objetivo_ok || s.objetivo ? 'done' : ''}">${esc(s.n)}</span><span class="grow"><b>${esc(s.obj || 'Sin objetivo')}</b><br><span class="mute">${fdate(s.fecha)}${C.sinPlan ? "" : " · M" + esc(s.meso)}${s.asist ? ' · ' + esc(s.asist) + ' asistentes' : ''}</span></span></a>`).join('')}</div>` : `<div class="empty">Aún no hay sesiones. Toca «Nueva sesión» para registrar la primera.</div>`}`;
 };
 
 V.sesion = id => {
@@ -116,7 +158,7 @@ V.sesion = id => {
   const opts = allEj.map(e => `<option value="${esc(e.code + ' · ' + e.name)}">`).join('');
   return `<p><a href="#sesiones">← Sesiones</a></p><h2>Sesión ${esc(s.n)}</h2>
   <div class="card"><div class="g3">${inp('fecha', 'Fecha', 'date')}${inp('semana', 'Semana', 'number', 'inputmode="numeric"')}${inp('duracion', 'Duración (min)', 'number', 'inputmode="numeric"')}${inp('asist', 'Asistentes', 'number', 'inputmode="numeric"')}</div>
-  <label>Mesociclo</label>${seg('meso', 6, 1)}
+  ${C.sinPlan ? '' : `<label>Mesociclo</label>${seg('meso', 6, 1)}`}
   ${m ? `<p class="mute" style="margin-top:6px">M${s.meso}: ${esc(m.t)}</p>` : ''}
   ${inp('material', 'Material')}${area('obj', 'Objetivo de la sesión')}</div>
   <div class="card"><h3 style="margin-top:0">Desarrollo</h3><datalist id="ejl">${opts}</datalist>
@@ -134,24 +176,29 @@ app.addEventListener('input', e => { const p = e.target.dataset.part; if (p && c
 V.partidos = () => `<div class="row"><h2 class="grow">Partidos amistosos</h2><button class="pri" data-act="newPar">+ Nuevo partido</button></div>
   ${S.partidos.length ? `<div class="card list" style="padding:0">${S.partidos.map(p => { const t = tot(p); return `<a href="#partido-${p.id}"><span class="num">${esc(p.n)}</span><span class="grow"><b>${esc(p.rival || 'Rival sin nombre')}</b><br><span class="mute">${fdate(p.fecha)} · ${p.lv === 'V' ? 'Visitante' : 'Local'}</span></span><span class="big" style="font-size:24px">${t[0]}–${t[1]}</span></a>`; }).join('')}</div>` : `<div class="empty">Sin partidos todavía.</div>`}
   <div class="note">${esc(C.partido.nota)}</div>`;
-const tot = p => [p.nos, p.riv].map(o => Object.values(o || {}).reduce((a, v) => a + (+v || 0), 0));
+const tot = p => {
+  if (C.partido.sets) { let a = 0, b = 0; for (let i = 0; i < C.partido.periodos; i++) { const x = +(p.nos || {})[i], y = +(p.riv || {})[i]; if (x || y) { if (x > y) a++; else if (y > x) b++; } } return [a, b]; }
+  return [p.nos, p.riv].map(o => Object.values(o || {}).reduce((a, v) => a + (+v || 0), 0));
+};
 function updTotals() { const t = tot(cur); const a = document.getElementById('tn'), b = document.getElementById('tr'); if (a) { a.textContent = t[0]; b.textContent = t[1]; } }
 
 V.partido = id => {
   const p = S.partidos.find(x => x.id === id); if (!p) return V.partidos();
-  cur = p; const P = C.partido.periodos, t = tot(p);
+  cur = p; const CP = C.partido, P = CP.periodos, t = tot(p); p.fal = p.fal || {}; p.far = p.far || {};
+  const grid = `style="grid-template-columns:70px repeat(${P},minmax(0,1fr)) 56px"`;
   return `<p><a href="#partidos">← Partidos</a></p><h2>Amistoso ${esc(p.n)}</h2>
   <div class="card">${inp('rival', 'Rival')}<div class="g3">${inp('fecha', 'Fecha', 'date')}${inp('hora', 'Hora', 'time')}${inp('lugar', 'Lugar')}${inp('arbitro', 'Árbitro')}</div>
   <label>Local / visitante</label><div class="seg"><button type="button" data-lv="L" class="${p.lv !== 'V' ? 'on' : ''}">Local</button><button type="button" data-lv="V" class="${p.lv === 'V' ? 'on' : ''}">Visitante</button></div></div>
-  <div class="card"><h3 style="margin-top:0">Marcador por periodos</h3>
-  <div class="score"><span></span>${Array.from({ length: P }, (_, i) => `<b style="text-align:center">P${i + 1}</b>`).join('')}<b style="text-align:center">Total</b>
-  ${[['nos', 'Nosotros', 'tn'], ['riv', 'Rival', 'tr']].map(r => `<span>${r[1]}</span>${Array.from({ length: P }, (_, i) => `<input type="number" inputmode="numeric" aria-label="${r[1]} P${i + 1}" data-sc="${r[0]}.${i}" value="${esc(p[r[0]][i])}">`).join('')}<b class="big" style="font-size:24px;text-align:center" id="${r[2]}">${t[r[0] === 'nos' ? 0 : 1]}</b>`).join('')}</div>
-  <p class="mute" style="margin-top:6px">Usa tantos periodos como se acuerde con el otro equipo.</p></div>
+  <div class="card"><h3 style="margin-top:0">${esc(CP.marcador || 'Marcador')}</h3>
+  <div class="score" ${grid}><span></span>${CP.per.map(x => `<b style="text-align:center">${esc(x)}</b>`).join('')}<b style="text-align:center">${CP.sets ? 'Sets' : 'Total'}</b>
+  ${[['nos', 'Nosotros', 'tn'], ['riv', 'Rival', 'tr']].map(r => `<span>${r[1]}</span>${Array.from({ length: P }, (_, i) => `<input type="number" inputmode="numeric" aria-label="${r[1]} ${CP.per[i]}" data-sc="${r[0]}.${i}" value="${esc(p[r[0]][i])}">`).join('')}<b class="big" style="font-size:24px;text-align:center" id="${r[2]}">${t[r[0] === 'nos' ? 0 : 1]}</b>`).join('')}</div>
+  ${CP.faltas ? `<h3>Faltas acumuladas</h3><div class="score" ${grid}><span></span>${CP.per.map(x => `<b style="text-align:center">${esc(x)}</b>`).join('')}<span></span>${[['fal', 'Nosotros'], ['far', 'Rival']].map(r => `<span>${r[1]}</span>${CP.per.map((x, i) => `<input type="number" inputmode="numeric" aria-label="Faltas ${r[1]} ${x}" data-sc="${r[0]}.${i}" value="${esc(p[r[0]][i])}">`).join('')}<span></span>`).join('')}</div>` : ''}
+  <p class="mute" style="margin-top:6px">${esc(CP.formato || '')}</p></div>
   <div class="card"><h3 style="margin-top:0">Jugadores</h3>
   ${S.equipo.length ? S.equipo.map(j => { const d = p.jug[j.id] || {}; return `<div class="pl"><b>${esc(j.dorsal ? j.dorsal + ' · ' : '')}${esc(j.nombre || 'Sin nombre')}</b>
-    <label>Periodos jugados</label><div class="chk">${Array.from({ length: P }, (_, i) => `<label><input type="checkbox" data-per="${j.id}.${i}" ${d.per && d.per[i] ? 'checked' : ''}>${i + 1}</label>`).join('')}</div>
-    <div class="g3">${C.partido.cols.map(c => `<div><label for="pc${j.id}${c}">${c}</label><input id="pc${j.id}${c}" data-pf="${j.id}.${c}" value="${esc(d[c])}"></div>`).join('')}</div>
-    <label for="po${j.id}">Observaciones</label><input id="po${j.id}" data-pf="${j.id}.obs" value="${esc(d.obs)}"></div>`; }).join('') : `<p class="mute">Añade a tus jugadores en Más → Equipo para registrar periodos y puntos.</p>`}</div>
+    <label>${esc(CP.jug)}</label><div class="chk">${CP.per.map((x, i) => `<label style="width:auto;padding:0 10px"><input type="checkbox" data-per="${j.id}.${i}" ${d.per && d.per[i] ? 'checked' : ''}>${esc(x.replace(/^Set /, ''))}</label>`).join('')}</div>
+    <div class="g3">${CP.cols.map(c => `<div><label for="pc${j.id}${c}">${c}</label><input id="pc${j.id}${c}" data-pf="${j.id}.${c}" value="${esc(d[c])}"></div>`).join('')}</div>
+    <label for="po${j.id}">Observaciones</label><input id="po${j.id}" data-pf="${j.id}.obs" value="${esc(d.obs)}"></div>`; }).join('') : `<p class="mute">Añade a tus jugadores en Más → Equipo para anotar su participación en el partido.</p>`}</div>
   <div class="card">${area('objetivo', 'Objetivo para el partido')}<div class="g2">${area('bien', 'Lo que salió bien')}${area('mejorar', 'A mejorar')}</div>${area('entrenar', 'Para entrenar la próxima semana')}${area('notas', 'Notas del partido')}</div>
   <button class="del" data-act="del" data-id="partidos:${p.id}" data-lab="Borrar partido">Borrar partido</button>`;
 };
@@ -163,10 +210,11 @@ V.mas = () => `<h2>Más</h2>
   <p style="margin-top:10px"><button data-act="logout" data-keep>Cerrar sesión</button></p></div>
   <div class="card list" style="padding:0">
   ${isAdmin ? `<a href="#admin"><span class="num done">★</span><span class="grow"><b>Panel de administración</b><br><span class="mute">Profesores, cuadernos y avisos</span></span></a>` : ''}
-  <a href="#equipo"><span class="num">${S.equipo.length}</span><span class="grow"><b>Equipo</b><br><span class="mute">Jugadores del grupo</span></span></a>
+  <a href="#inicio"><span class="num">⇄</span><span class="grow"><b>Mis cuadernos</b><br><span class="mute">${abierto ? 'Ahora: ' + esc(C.nombre) + ' · ' + esc(C.sub || '') : 'Elegir deporte y categoría'}</span></span></a>
+  ${abierto || viewing ? `<a href="#equipo"><span class="num">${S.equipo.length}</span><span class="grow"><b>Equipo</b><br><span class="mute">Jugadores del grupo</span></span></a>
   <a href="#lesiones"><span class="num">${S.lesiones.length}</span><span class="grow"><b>Lesiones e incidencias</b></span></a>
   <a href="#referencia"><span class="num">i</span><span class="grow"><b>Estructura de sesión y claves</b></span></a>
-  <a href="#copia"><span class="num">⇅</span><span class="grow"><b>Copia de seguridad</b><br><span class="mute">Descargar o restaurar tus datos</span></span></a></div>
+  <a href="#copia"><span class="num">⇅</span><span class="grow"><b>Copia de seguridad</b><br><span class="mute">Descargar o restaurar este cuaderno</span></span></a>` : ''}</div>
   <div class="note">Tu cuaderno se guarda en tu cuenta y lo puedes abrir desde cualquier dispositivo. El administrador del centro puede consultarlo. Usa nombres de pila o iniciales para los jugadores.</div>
   <p class="mute">${esc(C.intro)}</p>`;
 
@@ -186,7 +234,7 @@ app.addEventListener('input', e => { const f = e.target.dataset.lf; if (f) { con
 
 V.referencia = () => `<p><a href="#mas">← Más</a></p><h2>Estructura de sesión</h2>
   ${C.sesion.map(s => `<div class="card"><div class="row"><b class="grow">${esc(s[0])}</b><span class="tag">${esc(s[1])}</span></div><p style="margin-top:6px">${esc(s[2])}</p></div>`).join('')}
-  <p class="mute">Tiempos orientativos para una sesión de 45–60 minutos; ajústalos a la duración real de vuestros entrenamientos.</p>
+  <p class="mute">${esc(C.sesionNota || '')}</p>
   <h3>Claves para la iniciación</h3><ul>${C.claves.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`;
 
 V.copia = () => `<p><a href="#mas">← Más</a></p><h2>Copia de seguridad</h2>
@@ -197,13 +245,15 @@ V.copia = () => `<p><a href="#mas">← Más</a></p><h2>Copia de seguridad</h2>
 
 // ---------- avisos ----------
 const fts = t => t && t.toDate ? t.toDate().toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-const unread = () => avisos.filter(a => !mineData().leidos?.[a.id]).length;
-const mineData = () => (viewing ? mine : S) || {};
+const unread = () => avisos.filter(a => !leidos[a.id]).length;
 V.avisos = () => {
-  const L = mineData().leidos || (mineData().leidos = {});
+  const L = leidos;
   const html = `<h2>Avisos</h2>${avisos.length ? avisos.map(a => `<div class="card ${L[a.id] ? '' : 'meso'}"><div class="row"><b class="grow">${esc(a.titulo)}</b><span class="mute">${fts(a.fecha)}</span></div><p style="margin-top:6px;white-space:pre-wrap">${esc(a.texto)}</p>${a.para !== 'todos' ? '<span class="tag">Solo para ti</span>' : ''}</div>`).join('') : '<div class="empty">No tienes avisos.</div>'}`;
-  let changed = false; avisos.forEach(a => { if (!L[a.id]) { L[a.id] = true; changed = true; } });
-  if (changed && !viewing) { save(); setTimeout(badge, 0); }
+  const nuevos = avisos.filter(a => !L[a.id]);
+  if (nuevos.length && !viewing) {
+    const upd = {}; nuevos.forEach(a => { L[a.id] = true; upd['leidos.' + a.id] = true; });
+    F.updateDoc(F.doc(db, 'cuadernos', ME.uid), upd).catch(e => console.warn(e)); setTimeout(badge, 0);
+  }
   return html;
 };
 function badge() { const b = document.getElementById('badge'); if (!b) return; const n = unread(); b.textContent = n; b.hidden = !n; }
@@ -235,8 +285,15 @@ V.admin = () => {
   <div class="card"><h3 style="margin-top:0">Profesores autorizados</h3>
   <p class="mute">Solo pueden entrar los correos de esta lista. Cada profesor se registra con su correo y su contraseña.</p>
   <div class="g2"><div><label for="ad-email">Correo</label><input id="ad-email" type="email" autocomplete="off"></div><div><label for="ad-nom">Nombre</label><input id="ad-nom" autocomplete="off"></div></div>
+  <details class="pdet"><summary>Elegir los cuadernos a los que tendrá acceso</summary>${permChecks('new', [])}</details>
   <p style="margin-top:10px"><button class="pri" data-act="addPerm">Autorizar</button></p>
-  ${adm.permitidos.map(p => { const c = byMail[p.email]; return `<div class="ej row"><div class="grow"><b>${esc(p.nombre || p.email)}</b><br><span class="mute">${esc(p.email)} · ${c ? `${(c.datos?.sesiones || []).length} sesiones · ${(c.datos?.partidos || []).length} partidos` : 'aún no ha entrado'}</span></div>${c ? `<button data-act="verU" data-uid="${esc(c.uid)}">Ver cuaderno</button>` : ''}<button class="del" data-act="delPerm" data-email="${esc(p.email)}">Quitar</button></div>`; }).join('') || '<p class="mute">Todavía no hay profesores autorizados.</p>'}
+  ${adm.permitidos.map(p => { const c = byMail[p.email], libs = c ? librosDe(c) : {}, ks = Object.keys(libs).filter(k => ALL[k]);
+    const nc = (p.cuadernos || []).filter(k => ALL[k]);
+    return `<details class="ej pdet" id="pd-${esc(p.email)}"><summary><b>${esc(p.nombre || p.email)}</b> <span class="mute">· ${esc(p.email)} · ${nc.length ? nc.length + (nc.length === 1 ? ' cuaderno' : ' cuadernos') : 'sin cuadernos'}${c ? '' : ' · aún no ha entrado'}</span></summary>
+    <p class="mute" style="margin:6px 0 0">${nc.map(k => esc(ALL[k].nombre + ' · ' + ALL[k].sub)).join(' · ') || 'Todavía no tiene acceso a ningún cuaderno.'}</p>
+    <label>Acceso a cuadernos</label>${permChecks(p.email, p.cuadernos || [])}
+    ${ks.length ? `<label>Ver sus cuadernos (solo lectura)</label><div class="row">${ks.map(k => `<button data-act="verU" data-uid="${esc(c.uid)}" data-k="${k}">${esc(ALL[k].nombre)} · ${esc(ALL[k].sub)} (${(libs[k].sesiones || []).length} ses.)</button>`).join('')}</div>` : ''}
+    <p style="margin-top:10px"><button class="del" data-act="delPerm" data-email="${esc(p.email)}">Quitar acceso a la app</button></p></details>`; }).join('') || '<p class="mute">Todavía no hay profesores autorizados.</p>'}
   </div>
   <div class="card"><h3 style="margin-top:0">Enviar un aviso</h3>
   <label for="av-para">Para</label><select id="av-para"><option value="todos">Todos los profesores</option>${adm.permitidos.map(p => `<option value="${esc(p.email)}">${esc(p.nombre || p.email)}</option>`).join('')}</select>
@@ -249,14 +306,23 @@ V.admin = () => {
   <p><button data-act="reloadAdmin">Actualizar datos</button></p>`;
 };
 const val = id => (document.getElementById(id)?.value || '').trim();
+const librosDe = c => c.libros || (c.datos ? Object.assign({}, c.otros || {}, { [c.sport || 'baloncesto']: c.datos }) : {});
+const permChecks = (who, sel) => `<div class="perm">${Object.entries(SPORTS).map(([d, s]) => `<div><b style="color:${s.color}">${esc(s.nombre)}</b>${s.cats.map(k => `<label class="pchk"><input type="checkbox" data-perm="${esc(who)}" value="${k}" ${sel.includes(k) ? 'checked' : ''}> ${esc(ALL[k].sub)}</label>`).join('')}</div>`).join('')}</div>`;
+const permSel = who => [...app.querySelectorAll('input[data-perm]')].filter(i => i.dataset.perm === who && i.checked).map(i => i.value);
+app.addEventListener('change', async e => {
+  const w = e.target.dataset?.perm; if (!w || w === 'new' || !isAdmin) return;
+  const cuadernos = permSel(w);
+  try { await F.updateDoc(F.doc(db, 'permitidos', w), { cuadernos }); const p = adm.permitidos.find(x => x.email === w); if (p) p.cuadernos = cuadernos; toast('Acceso actualizado'); }
+  catch (err) { console.error(err); toast('No se pudo guardar el acceso'); e.target.checked = !e.target.checked; }
+});
 Object.assign(ACTS, {
-  async addPerm() { const email = val('ad-email').toLowerCase(), nombre = val('ad-nom'); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Escribe un correo válido'); await F.setDoc(F.doc(db, 'permitidos', email), { nombre, alta: F.serverTimestamp() }); toast('Autorizado'); adm.loaded = false; render(); },
+  async addPerm() { const email = val('ad-email').toLowerCase(), nombre = val('ad-nom'); if (!/^\S+@\S+\.\S+$/.test(email)) return toast('Escribe un correo válido'); await F.setDoc(F.doc(db, 'permitidos', email), { nombre, cuadernos: permSel('new'), alta: F.serverTimestamp() }); toast('Autorizado'); adm.loaded = false; render(); },
   async delPerm(b) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro?'; return; } await F.deleteDoc(F.doc(db, 'permitidos', b.dataset.email)); toast('Acceso retirado. Su cuaderno se conserva.'); adm.loaded = false; render(); },
   async sendAviso() { const para = val('av-para'), titulo = val('av-tit'), texto = val('av-txt'); if (!titulo) return toast('Pon un título'); await F.addDoc(F.collection(db, 'avisos'), { para, titulo, texto, fecha: F.serverTimestamp(), de: ME.email }); toast('Aviso enviado'); adm.loaded = false; render(); },
   async delAviso(b) { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '¿Seguro?'; return; } await F.deleteDoc(F.doc(db, 'avisos', b.dataset.id)); adm.loaded = false; render(); },
   reloadAdmin() { adm.loaded = false; render(); },
-  verU(b) { const c = adm.cuadernos.find(x => x.uid === b.dataset.uid); if (!c) return; mine = S; S = Object.assign(blank(), c.datos || {}); viewing = c; location.hash = 'sesiones'; render(); },
-  salirVista() { S = mine; mine = null; viewing = null; location.hash = 'admin'; render(); },
+  verU(b) { const c = adm.cuadernos.find(x => x.uid === b.dataset.uid), k = b.dataset.k; if (!c || !ALL[k]) return; if (dirty.size) flush(); mine = S; viewing = c; viewing.miSport = SPORT; setSport(k); S = Object.assign(blank(), librosDe(c)[k] || {}); location.hash = 'sesiones'; render(); },
+  salirVista() { setSport(viewing.miSport); S = mine; mine = null; viewing = null; location.hash = 'admin'; render(); },
   async logout() { if (saveT) await flush(); authView = 'login'; location.hash = ''; F.signOut(auth); },
   // acceso
   async login() { const e = val('lg-email').toLowerCase(), p = val('lg-pass'); if (!e || !p) return toast('Escribe correo y contraseña'); try { await F.signInWithEmailAndPassword(auth, e, p); } catch (err) { toast(errMsg(err)); } },
@@ -289,7 +355,7 @@ function showBlocked(u) { shell(`<h2>Acceso pendiente</h2><div class="card"><p>T
 
 async function boot(u) {
   unsubs.forEach(x => x()); unsubs = []; viewing = null; mine = null; adm = { permitidos: [], cuadernos: [], enviados: [] };
-  if (!u) { ME = null; S = blank(); return showAuth(); }
+  if (!u) { ME = null; LIB = {}; leidos = {}; abierto = false; homeLook(); S = blank(); return showAuth(); }
   if (!u.emailVerified) return showVerify(u);
   ME = { uid: u.uid, email: (u.email || '').toLowerCase() }; isAdmin = ADM.includes(ME.email);
   shell('<p class="empty">Cargando tu cuaderno…</p>');
@@ -297,21 +363,63 @@ async function boot(u) {
     if (!isAdmin) { const p = await F.getDoc(F.doc(db, 'permitidos', ME.email)); if (!p.exists()) return showBlocked(u); perfil = p.data(); }
     perfil.nombre = perfil.nombre || u.displayName || '';
     const d = await F.getDoc(F.doc(db, 'cuadernos', ME.uid));
-    if (d.exists()) S = Object.assign(blank(), d.data().datos || {});
-    else {
-      S = blank();
-      try { const loc = JSON.parse(localStorage.getItem(KEY) || 'null'); if (loc) { S = Object.assign(blank(), loc); toast('Hemos pasado a tu cuenta lo que tenías en este móvil'); } } catch (e) {}
-      save();
+    const ref = F.doc(db, 'cuadernos', ME.uid);
+    if (d.exists()) {
+      const dd = d.data(); LIB = dd.libros || {}; leidos = dd.leidos || {};
+      if (dd.datos && !dd.libros) { // formato anterior: un cuaderno en "datos" y el resto en "otros"
+        LIB = Object.assign({}, dd.otros || {}, { [dd.sport || 'baloncesto']: dd.datos });
+        Object.values(LIB).forEach(x => { if (x.leidos) { Object.assign(leidos, x.leidos); delete x.leidos; } });
+        await F.updateDoc(ref, { libros: LIB, leidos, datos: F.deleteField(), otros: F.deleteField(), sport: F.deleteField() });
+      }
+    } else {
+      LIB = {}; leidos = {};
+      try { const loc = JSON.parse(localStorage.getItem(KEY) || 'null'); if (loc) { LIB.baloncesto = loc; toast('Hemos pasado a tu cuenta lo que tenías en este móvil'); } } catch (e) {}
+      await F.setDoc(ref, { email: ME.email, nombre: perfil.nombre || '', libros: LIB, leidos, actualizado: F.serverTimestamp() });
     }
+    abierto = false;
   } catch (e) {
     console.error(e);
     if (e.code === 'permission-denied') return showBlocked(u);
     return shell(`<h2>Sin conexión</h2><div class="card"><p>No se pudo cargar tu cuaderno. Revisa la conexión y vuelve a intentarlo.</p><p><button class="pri" data-act="yaVerificado">Reintentar</button></p></div>`);
   }
   listenAvisos();
+  if (!isAdmin) unsubs.push(F.onSnapshot(F.doc(db, 'permitidos', ME.email), snap => {
+    if (!snap.exists()) { if (dirty.size) flush(); return showBlocked(u); }
+    perfil = Object.assign({ nombre: perfil.nombre }, snap.data());
+    if (abierto && !permitidosMios().includes(SPORT)) { if (dirty.size) flush(); abierto = false; toast('Ya no tienes acceso a ese cuaderno'); location.hash = 'inicio'; }
+    if (['#inicio', ''].includes(location.hash) || location.hash.startsWith('#categorias')) render();
+  }, e => console.warn('permisos', e.code)));
   nav.hidden = false; document.body.style.paddingBottom = '';
-  render();
+  location.hash = 'inicio'; render();
 }
+
+// ---------- inicio: deportes y categorías ----------
+const permitidosMios = () => isAdmin ? Object.keys(ALL) : (perfil.cuadernos || []).filter(k => ALL[k]);
+function homeLook() { setLook('#2b2622', 'Mis cuadernos', 'Cuaderno del entrenador', 'basket'); document.getElementById('ico').innerHTML = ICONS.home; }
+const tile = (color, icono, titulo, sub, attrs) => `<button class="tile" style="--c:${color}" ${attrs} data-keep><svg viewBox="0 0 48 48" aria-hidden="true">${ICONS[icono]}</svg><b>${esc(titulo)}</b><span>${esc(sub)}</span></button>`;
+V.inicio = () => {
+  homeLook();
+  const mios = permitidosMios();
+  if (!mios.length) return `<h2>Mis cuadernos</h2><div class="empty">El administrador todavía no te ha dado acceso a ningún cuaderno. Cuando lo haga, aparecerán aquí.</div>`;
+  const deps = Object.entries(SPORTS).filter(([, s]) => s.cats.some(k => mios.includes(k)));
+  return `<h2>Mis cuadernos</h2><p>Elige el deporte.</p><div class="tiles">${deps.map(([d, s]) => { const n = s.cats.filter(k => mios.includes(k)).length; return tile(s.color, s.icono, s.nombre, n === 1 ? ALL[s.cats.find(k => mios.includes(k))].sub : n + ' categorías', `data-act="dep" data-d="${d}"`); }).join('')}</div>`;
+};
+V.categorias = d => {
+  const s = SPORTS[d]; if (!s) return V.inicio();
+  setLook(s.color, s.nombre, 'Elige la categoría', s.icono);
+  const mios = permitidosMios();
+  return `<p><a href="#inicio">← Mis cuadernos</a></p><h2>${esc(s.nombre)}: elige la categoría</h2><div class="tiles">${s.cats.filter(k => mios.includes(k)).map(k => { const n = (LIB[k]?.sesiones || []).length; return tile(s.color, s.icono, ALL[k].sub, n ? n + ' sesiones registradas' : 'Sin sesiones todavía', `data-act="abrir" data-k="${k}"`); }).join('')}</div>`;
+};
+function abrir(k) {
+  if (!permitidosMios().includes(k)) return toast('No tienes acceso a ese cuaderno');
+  if (dirty.size) flush();
+  setSport(k); S = LIB[k] = Object.assign(blank(), LIB[k] || {}); abierto = true;
+  location.hash = 'plan';
+}
+Object.assign(ACTS, {
+  dep(b) { const s = SPORTS[b.dataset.d], mios = permitidosMios(), cats = s.cats.filter(k => mios.includes(k)); if (cats.length === 1) abrir(cats[0]); else location.hash = 'categorias-' + b.dataset.d; },
+  abrir(b) { abrir(b.dataset.k); }
+});
 
 // ---------- router ----------
 function render() {
@@ -319,6 +427,9 @@ function render() {
   const h = location.hash.slice(1) || 'plan';
   const [v, id] = h.includes('-') ? [h.slice(0, h.indexOf('-')), h.slice(h.indexOf('-') + 1)] : [h, null];
   cur = null;
+  const libre = ['inicio', 'categorias', 'avisos', 'mas', 'admin'];
+  if (!abierto && !viewing && !libre.includes(v)) { location.hash = 'inicio'; return; }
+  if (!['inicio', 'categorias'].includes(v) && abierto && !viewing) setSport(SPORT); else if (!['inicio', 'categorias'].includes(v) && !viewing) homeLook();
   const fn = V[v] || V.plan;
   const keep = window.scrollY, same = render.last === h;
   const open = [...app.querySelectorAll('details[open]')].map(d => d.id);
@@ -326,14 +437,16 @@ function render() {
   open.forEach(i => { const d = document.getElementById(i); if (d) d.open = true; });
   if (v === 'sesion' || v === 'partido') cur = (v === 'sesion' ? S.sesiones : S.partidos).find(x => x.id === id) || null;
   if (viewing) app.querySelectorAll('input,textarea,select,button:not([data-keep])').forEach(e => { e.disabled = true; });
-  const tab = { sesion: 'sesiones', partido: 'partidos', equipo: 'mas', lesiones: 'mas', referencia: 'mas', copia: 'mas', admin: 'mas' }[v] || v;
+  const tab = { sesion: 'sesiones', partido: 'partidos', equipo: 'mas', lesiones: 'mas', referencia: 'mas', copia: 'mas', admin: 'mas', categorias: 'inicio' }[v] || v;
   document.querySelectorAll('#nav a').forEach(a => a.classList.toggle('on', a.dataset.v === tab));
-  badge();
+  badge(); hbtnSync();
   window.scrollTo(0, same ? keep : 0);
   render.last = h;
 }
 addEventListener('hashchange', render);
-document.getElementById('sport').textContent = C.nombre;
+homeLook();
+document.querySelector('header').addEventListener('click', () => { if (ME && !viewing && location.hash !== '#inicio') location.hash = 'inicio'; });
+const hbtnSync = () => { const b = document.getElementById('hbtn'); if (b) b.hidden = !ME || !!viewing || !abierto || location.hash === '#inicio'; };
 F.onAuthStateChanged(auth, boot);
 }
 if ('serviceWorker' in navigator) { try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {} }
