@@ -87,25 +87,36 @@ window.CUADERNOS = {
 
 // Catálogo de deportes y categorías. "contenido" = cuaderno con planificación (claves de arriba); sin él, la categoría es solo de registro.
 window.DEPORTES = [
- { id: "predeporte", nombre: "Predeporte", icono: "pre", color: "#C98A00", partido: "generico", cats: [
+ { id: "predeporte", img: "img/icono-predeporte.jpg", fondo: "img/fondo-predeporte.jpg", nombre: "Predeporte", icono: "pre", color: "#C98A00", partido: "generico", cats: [
    { id: "pre-1inf", nombre: "Predeporte 1º Infantil" },
    { id: "pre-23inf", nombre: "Predeporte 2º y 3º Infantil" } ] },
- { id: "baloncesto", nombre: "Baloncesto", icono: "basket", color: "#E8702A", partido: "baloncesto", cats: [
+ { id: "baloncesto", img: "img/icono-baloncesto.jpg", fondo: "img/fondo-baloncesto.jpg", nombre: "Baloncesto", icono: "basket", color: "#E8702A", partido: "baloncesto", cats: [
    { id: "bal-minibasket", nombre: "Minibasket" },
    { id: "baloncesto", nombre: "Iniciación", contenido: "baloncesto" },
    { id: "bal-benjamin", nombre: "Benjamín" },
    { id: "bal-alevin", nombre: "Alevín" },
    { id: "bal-cadete", nombre: "Cadete" } ] },
- { id: "futbol", nombre: "Fútbol", icono: "futbol", color: "#1F6FB2", partido: "futsal12", cats: [
+ { id: "futbol", img: "img/icono-futbol.jpg", fondo: "img/fondo-futbol.jpg", nombre: "Fútbol", icono: "futbol", color: "#1F6FB2", partido: "futsal12", cats: [
    { id: "futsal46", nombre: "Infantil", contenido: "futsal46" },
    { id: "futsal12", nombre: "Iniciación", contenido: "futsal12" },
    { id: "fut-benjamin", nombre: "Benjamín" },
    { id: "fut-alevin", nombre: "Alevín" },
    { id: "fut-cadete", nombre: "Cadete" } ] },
- { id: "voleibol", nombre: "Voleibol", icono: "voley", color: "#7A4FB5", partido: "voleibol", cats: [
+ { id: "voleibol", img: "img/icono-voleibol.jpg", fondo: "img/fondo-voleibol.jpg", nombre: "Voleibol", icono: "voley", color: "#7A4FB5", partido: "voleibol", cats: [
    { id: "voleibol", nombre: "Iniciación", contenido: "voleibol" },
    { id: "vol-benjamin", nombre: "Benjamín" },
    { id: "vol-alevin", nombre: "Alevín" },
    { id: "vol-cadete", nombre: "Cadete" },
-   { id: "vol-juvenil", nombre: "Juvenil" } ] }
+   { id: "vol-juvenil", nombre: "Juvenil" } ] },
+ { id: "natacion", img: "img/icono-natacion.jpg", fondo: "img/fondo-natacion.jpg", nombre: "Natación", icono: "pre", color: "#0E8496",
+   partidoCfg: { natacion: true, titulo: "Competiciones y controles", nav: "Pruebas", tipos: ["Competición", "Control"],
+     cols: ["Prueba 1", "Tiempo 1", "Puesto 1", "Prueba 2", "Tiempo 2", "Puesto 2"],
+     nota: "Anota en cada prueba el estilo y la distancia (por ejemplo, 25 m crol) y el tiempo (por ejemplo, 0:32.5). En los controles en el entrenamiento, el puesto puede quedar en blanco. Lo importante es comparar cada nadador consigo mismo." },
+   cats: [
+   { id: "nat-baby", nombre: "Baby Swimmers" },
+   { id: "nat-little", nombre: "Little Swimmers" },
+   { id: "nat-sw1", nombre: "The Swimmers I" },
+   { id: "nat-sw2", nombre: "The Swimmers II" },
+   { id: "nat-sw3", nombre: "The Swimmers III" },
+   { id: "nat-young", nombre: "Young Swimmer" } ] }
 ];

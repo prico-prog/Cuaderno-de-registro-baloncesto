@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cuaderno del entrenador</title>
 <meta name="claude:search" content="Aplicación web para profesores y entrenadores de iniciación deportiva: consultar la planificación de la temporada por mesociclos y registrar sesiones, partidos amistosos y lesiones desde el móvil, con cuentas de profesor, panel de administración y avisos. Disponible para baloncesto, fútbol sala y voleibol; diseño de color según el deporte con pestañas inferiores, tipo cuaderno de registro digital.">
-<meta name="theme-color" content="#E8702A">
+<meta name="theme-color" content="#92153D">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Cuaderno">
@@ -23,7 +23,9 @@ header{background:var(--acc);transition:none;color:#fff;padding:14px 16px 16px}
 header .top{display:flex;align-items:center;gap:10px;max-width:900px;margin:auto}
 header h1{font:700 30px/1.05 "Barlow Condensed",sans-serif;margin:0;flex:1}
 header small{display:block;font:500 14px Barlow;opacity:.9}
-header svg{width:44px;height:44px;flex:none}
+.hico{width:52px;height:52px;flex:none;border-radius:50%;background:#fff;overflow:hidden;display:grid;place-items:center;box-shadow:0 1px 4px #0004}
+.hico img{width:100%;height:100%;object-fit:cover}.hico svg{width:44px;height:44px}
+header.foto{padding:26px 16px 80px}header.foto h1{text-shadow:0 1px 6px #0007}header.foto h1{font-size:34px}
 main{max-width:900px;margin:auto;padding:16px}
 h2{font:700 26px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 12px}
 h3{font:700 20px/1.15 "Barlow Condensed",sans-serif;margin:18px 0 8px}
@@ -78,8 +80,12 @@ ul{padding-left:20px;margin:4px 0 8px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
 #toast.on{opacity:1}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin:12px 0}
-.tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:170px;padding:16px;border:0;border-radius:16px;background:var(--c);color:#fff;text-align:center;cursor:pointer}
-.tile svg{width:72px;height:72px}.tile b{font:700 24px/1.1 "Barlow Condensed",sans-serif}.tile span{font-size:14px;opacity:.92}
+.tile{display:flex;flex-direction:column;padding:0;border:0;border-radius:16px;overflow:hidden;background:var(--c);color:#fff;text-align:center;cursor:pointer;box-shadow:0 2px 8px #0002}
+.tile .tim{display:block;aspect-ratio:1;background:#fff}.tile .tim img{width:100%;height:100%;object-fit:cover;display:block}.tile .tim svg{width:60%;height:100%}
+.tile .tbd{display:flex;flex-direction:column;padding:10px 8px 12px}.tile b{font:700 24px/1.1 "Barlow Condensed",sans-serif}.tile .tbd span{font-size:14px;opacity:.92}
+.ctiles{display:grid;gap:10px;margin:12px 0}
+.ctile{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:64px;padding:12px 16px;border:1px solid var(--line,#0002);border-left:8px solid var(--c);border-radius:12px;background:var(--card,#fff);color:var(--ink);text-align:left;cursor:pointer}
+.ctile b{font:700 22px/1.1 "Barlow Condensed",sans-serif}.ctile span{font-size:14px;opacity:.75;text-align:right}
 .perm{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px 14px;margin:4px 0 8px}
 .pchk{display:flex;align-items:center;gap:8px;margin:4px 0;color:var(--ink);font-weight:500;min-height:36px}.pchk input{width:22px;height:22px}
 header{cursor:pointer}
@@ -90,9 +96,9 @@ header{cursor:pointer}
 </head>
 <body>
 <header><div class="top">
-<svg id="ico" viewBox="0 0 48 48" aria-hidden="true"></svg>
+<span id="ico" class="hico" aria-hidden="true"></span>
 <h1 title="Ir a mis cuadernos"><small id="sub">Cuaderno del entrenador</small><span id="sport">Cuaderno</span></h1>
-<button id="hbtn" type="button" hidden style="flex:none;min-height:40px;padding:0 12px;border-radius:20px;border:1px solid #ffffff99;background:#ffffff22;color:#fff;font-size:14px">⇄ Cuadernos</button>
+<button id="hbtn" type="button" hidden style="flex:none;min-height:40px;padding:0 12px;border-radius:20px;border:1px solid #ffffff99;background:#0000004d;color:#fff;font-size:14px">⇄ Cuadernos</button>
 </div></header>
 <main id="app"><p class="empty">Cargando…</p></main>
 <nav id="nav">
